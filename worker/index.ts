@@ -59,16 +59,31 @@ function extractJsonObject(raw: string): Record<string, unknown> {
     .replace(/```\s*$/i, '')
     .trim();
 
-  try {
-    return JSON.parse(cleaned) as Record<string, unknown>;
-  } catch {
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    if (start !== -1 && end > start) {
-      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+  const tryParse = (candidate: string): Record<string, unknown> | null => {
+    try {
+      return JSON.parse(candidate) as Record<string, unknown>;
+    } catch {
+      const repaired = candidate
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/[\u0000-\u0019]+/g, ' ');
+      try {
+        return JSON.parse(repaired) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
     }
-    throw new Error('Model returned malformed JSON.');
+  };
+
+  const direct = tryParse(cleaned);
+  if (direct) return direct;
+
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start !== -1 && end > start) {
+    const sliced = tryParse(cleaned.slice(start, end + 1));
+    if (sliced) return sliced;
   }
+  throw new Error('Model returned malformed JSON.');
 }
 
 function isOpenAiCompatibleBase(baseUrl: string): boolean {
@@ -179,6 +194,7 @@ async function callWorkersAi({
   systemPrompt,
   userPrompt,
   images,
+  expectJson,
   maxTokens = 1800,
 }: {
   env: Env;
@@ -236,6 +252,7 @@ async function callWorkersAi({
     ],
     max_tokens: maxTokens,
     temperature: 0.2,
+    ...(expectJson ? { response_format: { type: 'json_object' } } : {}),
   })) as { response?: string | Record<string, unknown>; choices?: Array<{ message?: { content?: string } }> };
 
   let text = '';
@@ -547,26 +564,31 @@ export default {
           .filter(Boolean)
           .join('\n\n');
 
+        const runJsonPart = async (systemPrompt: string): Promise<{ data: Record<string, unknown>; providerLabel: string }> => {
+          let lastErr: unknown;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await runModel(request, env, {
+                systemPrompt,
+                userPrompt,
+                images,
+                expectJson: true,
+                maxTokens: 2000,
+              });
+              return { data: extractJsonObject(res.text), providerLabel: res.providerLabel };
+            } catch (e) {
+              lastErr = e;
+            }
+          }
+          throw lastErr;
+        };
+
         const [coreRes, gamesRes] = await Promise.all([
-          runModel(request, env, {
-            systemPrompt: CORE_GUIDE_EXAM_PROMPT,
-            userPrompt,
-            images,
-            expectJson: true,
-            maxTokens: 1750,
-          }),
-          runModel(request, env, {
-            systemPrompt: INTERACTIVE_GAMES_PROMPT,
-            userPrompt,
-            images,
-            expectJson: true,
-            maxTokens: 1750,
-          }),
+          runJsonPart(CORE_GUIDE_EXAM_PROMPT),
+          runJsonPart(INTERACTIVE_GAMES_PROMPT),
         ]);
 
-        const coreParsed = extractJsonObject(coreRes.text);
-        const gamesParsed = extractJsonObject(gamesRes.text);
-        const merged = { ...coreParsed, ...gamesParsed };
+        const merged = { ...coreRes.data, ...gamesRes.data };
         const deck = normalizeDeck(merged, body, coreRes.providerLabel);
         return jsonResponse({ ok: true, deck });
       } catch (err) {
