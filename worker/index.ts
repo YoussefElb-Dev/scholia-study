@@ -179,13 +179,14 @@ async function callWorkersAi({
   systemPrompt,
   userPrompt,
   images,
-  expectJson,
+  maxTokens = 1800,
 }: {
   env: Env;
   systemPrompt: string;
   userPrompt: string;
   images?: IncomingImage[];
   expectJson: boolean;
+  maxTokens?: number;
 }): Promise<{ text: string; providerLabel: string }> {
   if (!env.AI) {
     throw new Error('No Gemini API key configured and Cloudflare Workers AI binding is unavailable.');
@@ -213,7 +214,7 @@ async function callWorkersAi({
               ],
             },
           ],
-          max_tokens: 1400,
+          max_tokens: 1200,
         })) as { response?: string; choices?: Array<{ message?: { content?: string } }> };
         const extracted = visionOut.response || visionOut.choices?.[0]?.message?.content || '';
         if (extracted.trim()) {
@@ -233,8 +234,8 @@ async function callWorkersAi({
       { role: 'system', content: systemPrompt },
       { role: 'user', content: enrichedPrompt },
     ],
-    max_tokens: 3400,
-    temperature: 0.25,
+    max_tokens: maxTokens,
+    temperature: 0.2,
   })) as { response?: string | Record<string, unknown>; choices?: Array<{ message?: { content?: string } }> };
 
   let text = '';
@@ -260,6 +261,7 @@ async function runModel(
     userPrompt: string;
     images?: IncomingImage[];
     expectJson: boolean;
+    maxTokens?: number;
   }
 ): Promise<{ text: string; providerLabel: string }> {
   const headerKey = request.headers.get('X-Gemini-Api-Key')?.trim() ?? '';
@@ -292,95 +294,64 @@ async function runModel(
   return callWorkersAi({ env, ...params });
 }
 
-const STUDY_DECK_SYSTEM_PROMPT = `You are SCHOLIA, an elite academic curriculum designer and exam author.
-Given any student learning material (notes, PDFs, Word docs, PowerPoint slides, or images), synthesize an extraordinary, accurate, deeply educational JSON study suite strictly grounded in the provided material.
-
-Return ONLY valid JSON matching this exact schema (no markdown fences, no extra prose):
+const CORE_GUIDE_EXAM_PROMPT = `You are SCHOLIA, an elite academic curriculum author. Return ONLY a single valid JSON object (no markdown fences, no commentary) strictly grounded in the student material:
 {
-  "title": "Concise academic title (3-7 words)",
-  "subject": "Subject discipline (e.g., Biology, Physics, History, Computer Science)",
-  "estimatedMinutes": 18,
-  "executiveSummary": "2-3 sharp sentences summarizing the core thesis and structure of the material.",
-  "keyTakeaways": ["5 concise, high-signal exam takeaways"],
+  "title": "3-7 word academic title",
+  "subject": "Subject discipline",
+  "estimatedMinutes": 15,
+  "executiveSummary": "2 crisp sentences summarizing the core material.",
+  "keyTakeaways": ["4 concise exam takeaways"],
   "studyGuide": [
     {
       "id": "sec-1",
-      "title": "Section heading",
-      "tag": "Core Concept | Mechanism | Process | Analysis",
-      "summary": "Clear 2-sentence conceptual overview",
-      "bullets": ["3-5 crisp, exam-ready bullet points"],
-      "keyTerms": [{ "term": "Term", "definition": "Clear 8-18 word definition" }],
-      "subtopics": [
-        { "id": "sub-1a", "title": "Subtopic name", "tag": "Detail", "detail": "1-2 crisp sentences" }
-      ]
+      "title": "Section title",
+      "tag": "Core | Process | Mechanism",
+      "summary": "1-2 sentence overview",
+      "bullets": ["3 crisp bullet points"],
+      "keyTerms": [{ "term": "Term", "definition": "Concise 8-15 word definition" }],
+      "subtopics": [{ "id": "sub-1", "title": "Subtopic", "tag": "Detail", "detail": "1 crisp sentence" }]
     }
   ],
   "mcqs": [
     {
       "id": "q-1",
-      "question": "Thoughtful multiple-choice question testing real understanding",
-      "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
+      "question": "Clear multiple-choice question",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
       "correctIndex": 1,
-      "explanation": "2 concise sentences explaining why the correct answer is right and why key distractors are wrong.",
-      "topicTag": "Matching section title",
-      "difficulty": "Core | Applied | Synthesis"
+      "explanation": "1-2 sentence explanation.",
+      "topicTag": "Section title",
+      "difficulty": "Core"
     }
-  ],
+  ]
+}
+Targets: 3-4 studyGuide sections, 6 mcqs (difficulty Core/Applied/Synthesis). Valid JSON only.`;
+
+const INTERACTIVE_GAMES_PROMPT = `You are SCHOLIA, an interactive learning game designer. Return ONLY a single valid JSON object (no markdown fences, no commentary) strictly grounded in the student material:
+{
   "lineMatchRounds": [
     {
       "id": "match-1",
       "title": "Round 1 — Core Terminology",
-      "subtitle": "Connect each term on the left to its exact definition on the right.",
+      "subtitle": "Match each term to its exact definition.",
       "pairs": [
-        { "id": "p-1", "term": "Concise Term (1-4 words)", "definition": "Crisp distinct definition (7-16 words)" }
+        { "id": "p-1", "term": "Short Term", "definition": "Distinct 7-14 word definition" }
       ]
     }
   ],
   "flashcards": [
-    {
-      "id": "fc-1",
-      "front": "Sharp recall prompt or term",
-      "back": "Clear, complete answer",
-      "hint": "Brief memory cue",
-      "topicTag": "Section tag"
-    }
+    { "id": "fc-1", "front": "Recall prompt", "back": "Concise answer", "hint": "Short cue", "topicTag": "Topic" }
   ],
   "clozeItems": [
-    {
-      "id": "cz-1",
-      "before": "Sentence text immediately before the blank ",
-      "answer": "Exact missing keyword or short phrase",
-      "after": " sentence text after the blank.",
-      "choices": ["Exact missing keyword or short phrase", "Plausible distractor 1", "Plausible distractor 2", "Plausible distractor 3"],
-      "hint": "Conceptual cue"
-    }
+    { "id": "cz-1", "before": "Sentence before blank ", "answer": "Exact missing term", "after": " sentence after blank.", "choices": ["Exact missing term", "Distractor 1", "Distractor 2", "Distractor 3"], "hint": "Short cue" }
   ],
   "trueFalseItems": [
-    {
-      "id": "tf-1",
-      "statement": "Clear declarative statement that is unambiguously true or false",
-      "isTrue": true,
-      "explanation": "1-2 sentence explanation."
-    }
+    { "id": "tf-1", "statement": "Unambiguous statement", "isTrue": true, "explanation": "1 sentence reason." }
   ],
   "memoryPairs": [
-    {
-      "id": "mem-1",
-      "term": "Short Term (1-3 words)",
-      "clue": "Short crisp clue (4-9 words)"
-    }
+    { "id": "mem-1", "term": "Short Term", "clue": "3-7 word clue" }
   ]
 }
-
-Quantity targets (keep strings crisp and exam-focused so JSON is complete and never truncated):
-- studyGuide: 3-4 concise sections
-- mcqs: 6 varied, high-craft questions
-- lineMatchRounds: 2 rounds with 4-5 distinct pairs each
-- flashcards: 8 active-recall cards
-- clozeItems: 4 sentence-completion items (answer must appear verbatim inside choices, shuffled)
-- trueFalseItems: 6 rapid statements (balanced true & false)
-- memoryPairs: 6 compact term-to-clue pairs
-Output strictly valid JSON starting with { and ending with }.`;
+Targets: 2 lineMatchRounds with 4-5 pairs each, 8 flashcards, 4 clozeItems, 6 trueFalseItems (mixed true/false), 6 memoryPairs. Valid JSON only.`;
 
 function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, providerUsed: string) {
   const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
@@ -576,15 +547,27 @@ export default {
           .filter(Boolean)
           .join('\n\n');
 
-        const { text, providerLabel } = await runModel(request, env, {
-          systemPrompt: STUDY_DECK_SYSTEM_PROMPT,
-          userPrompt,
-          images,
-          expectJson: true,
-        });
+        const [coreRes, gamesRes] = await Promise.all([
+          runModel(request, env, {
+            systemPrompt: CORE_GUIDE_EXAM_PROMPT,
+            userPrompt,
+            images,
+            expectJson: true,
+            maxTokens: 1750,
+          }),
+          runModel(request, env, {
+            systemPrompt: INTERACTIVE_GAMES_PROMPT,
+            userPrompt,
+            images,
+            expectJson: true,
+            maxTokens: 1750,
+          }),
+        ]);
 
-        const parsed = extractJsonObject(text);
-        const deck = normalizeDeck(parsed, body, providerLabel);
+        const coreParsed = extractJsonObject(coreRes.text);
+        const gamesParsed = extractJsonObject(gamesRes.text);
+        const merged = { ...coreParsed, ...gamesParsed };
+        const deck = normalizeDeck(merged, body, coreRes.providerLabel);
         return jsonResponse({ ok: true, deck });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to generate study set.';

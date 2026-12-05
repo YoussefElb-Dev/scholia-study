@@ -8,4 +8,5 @@ concepts/
 ios/build/
 ios/Scholia.xcodeproj/
 native-artifacts/*.log
+*.tsbuildinfo
 *.DS_Store
