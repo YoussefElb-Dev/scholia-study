@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+.env.local
+concepts/
+ios/build/
+ios/Scholia.xcodeproj/
+native-artifacts/*.log
+*.DS_Store

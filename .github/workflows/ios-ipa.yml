@@ -1,0 +1,83 @@
+name: Build Scholia iPhone IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-ipa.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scholia-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: iPhone IPA for Sideloading
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          xcodegen generate
+
+      - name: Build Release arm64 iPhone app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Scholia.xcodeproj \
+            -scheme Scholia \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build.log
+        shell: bash
+
+      - name: Package ad-hoc signed IPA
+        working-directory: ios
+        run: |
+          mkdir -p package/Payload
+          cp -R build/Build/Products/Release-iphoneos/Scholia.app package/Payload/
+          file package/Payload/Scholia.app/Scholia
+          lipo -archs package/Payload/Scholia.app/Scholia | grep arm64
+          codesign --force --sign - package/Payload/Scholia.app
+          codesign --verify --deep --strict package/Payload/Scholia.app
+          cd package
+          zip -qry Scholia-1.0.0-iPhone.ipa Payload
+          rm -rf Payload
+          shasum -a 256 Scholia-1.0.0-iPhone.ipa > SHA256SUMS.txt
+          printf '%s\n' 'Scholia 1.0.0 native iOS 16+ IPA prepared for sideload signing (Sideloadly, AltStore, SideStore, or TrollStore). Connects directly to https://scholia-study.youssef-elboraei-2010.workers.dev with camera & photo library support.' > INSTALL.txt
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Scholia IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scholia-iPhone-IPA
+          path: |
+            ios/package/Scholia-1.0.0-iPhone.ipa
+            ios/package/SHA256SUMS.txt
+            ios/package/INSTALL.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scholia-iOS-diagnostics
+          path: ios/build.log
+          retention-days: 5
