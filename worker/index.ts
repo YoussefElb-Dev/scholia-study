@@ -19,6 +19,7 @@ interface GenerateStudyRequest {
   sourceText?: string;
   images?: IncomingImage[];
   filesMeta?: Array<{ id?: string; name: string; kind: string; sizeBytes: number; detail: string }>;
+  textStats?: Record<string, unknown>;
   difficulty?: 'foundational' | 'standard' | 'rigorous';
   focusPrompt?: string;
 }
@@ -35,6 +36,18 @@ interface GenerateMoreRequest {
   sourceText: string;
   kind: 'mcqs' | 'lineMatch' | 'flashcards';
   existingQuestions?: string[];
+}
+
+interface AnalyzeDocumentRequest {
+  deckTitle: string;
+  sourceText: string;
+}
+
+interface GradeFeynmanRequest {
+  deckTitle: string;
+  conceptPrompt: string;
+  studentExplanation: string;
+  sourceText: string;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -89,7 +102,12 @@ function extractJsonObject(raw: string): Record<string, unknown> {
 function isOpenAiCompatibleBase(baseUrl: string): boolean {
   const clean = baseUrl.replace(/\/+$/, '').toLowerCase();
   if (clean.includes('generativelanguage.googleapis.com')) return false;
-  return clean.endsWith('/v1') || clean.includes('/openai') || clean.includes('127.0.0.1') || clean.includes('localhost');
+  return (
+    clean.endsWith('/v1') ||
+    clean.includes('/openai') ||
+    clean.includes('127.0.0.1') ||
+    clean.includes('localhost')
+  );
 }
 
 async function callGeminiOrProxy({
@@ -128,7 +146,7 @@ async function callGeminiOrProxy({
       },
       body: JSON.stringify({
         model,
-        temperature: 0.35,
+        temperature: 0.3,
         ...(expectJson ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: systemPrompt },
@@ -169,7 +187,7 @@ async function callGeminiOrProxy({
       system_instruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: 'user', parts }],
       generationConfig: {
-        temperature: 0.35,
+        temperature: 0.3,
         maxOutputTokens: 8192,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
       },
@@ -311,7 +329,7 @@ async function runModel(
   return callWorkersAi({ env, ...params });
 }
 
-const CORE_GUIDE_EXAM_PROMPT = `You are SCHOLIA, an elite academic curriculum author. Return ONLY a single valid JSON object (no markdown fences, no commentary) strictly grounded in the student material:
+const CORE_GUIDE_EXAM_PROMPT = `You are SCHOLIA, an elite academic curriculum author. Return ONLY a single valid JSON object (no markdown fences) strictly grounded in the student material:
 {
   "title": "3-7 word academic title",
   "subject": "Subject discipline",
@@ -343,7 +361,7 @@ const CORE_GUIDE_EXAM_PROMPT = `You are SCHOLIA, an elite academic curriculum au
 }
 Targets: 3-4 studyGuide sections, 6 mcqs (difficulty Core/Applied/Synthesis). Valid JSON only.`;
 
-const INTERACTIVE_GAMES_PROMPT = `You are SCHOLIA, an interactive learning game designer. Return ONLY a single valid JSON object (no markdown fences, no commentary) strictly grounded in the student material:
+const INTERACTIVE_GAMES_PROMPT = `You are SCHOLIA, an interactive learning game designer. Return ONLY a single valid JSON object (no markdown fences) strictly grounded in the student material:
 {
   "lineMatchRounds": [
     {
@@ -370,28 +388,200 @@ const INTERACTIVE_GAMES_PROMPT = `You are SCHOLIA, an interactive learning game 
 }
 Targets: 2 lineMatchRounds with 4-5 pairs each, 8 flashcards, 4 clozeItems, 6 trueFalseItems (mixed true/false), 6 memoryPairs. Valid JSON only.`;
 
-function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, providerUsed: string) {
+const DEEP_ANALYSIS_AND_STRATEGIES_PROMPT = `You are SCHOLIA Deep Document Analyst & Learning Strategist. Return ONLY a single valid JSON object (no markdown fences) grounded strictly in the provided material:
+{
+  "analysis": {
+    "complexityLevel": "Introductory | Intermediate | Advanced",
+    "bloomFocus": "Short phrase describing cognitive level tested",
+    "keyThemes": ["3-5 high-level themes"],
+    "concepts": [
+      { "name": "Key concept", "importance": 92, "category": "Category", "summary": "1 crisp sentence" }
+    ],
+    "referenceTable": [
+      { "label": "Formula, rule, date, or process", "kind": "Formula | Process | Fact | Figure | Rule", "value": "Exact value or equation", "examTip": "1 short exam trap tip" }
+    ],
+    "misconceptions": [
+      { "myth": "Common student mistake", "reality": "Accurate correction", "topicTag": "Topic" }
+    ],
+    "comparisons": [
+      {
+        "id": "cmp-1",
+        "title": "Concept A vs. Concept B",
+        "leftLabel": "Concept A",
+        "rightLabel": "Concept B",
+        "rows": [{ "criterion": "Dimension", "left": "Detail A", "right": "Detail B" }]
+      }
+    ],
+    "cornellCues": [
+      { "cue": "Sharp cue question for left margin", "notes": "Crisp 1-2 sentence synthesis answer" }
+    ],
+    "feynmanPrompts": ["2-3 plain-English explain-it-back prompts covering the hardest concepts"]
+  },
+  "sequenceChallenges": [
+    {
+      "id": "seq-1",
+      "title": "Process or Timeline Sequence",
+      "prompt": "Order these steps from first to last.",
+      "steps": ["Step 1 in true order", "Step 2", "Step 3", "Step 4"]
+    }
+  ],
+  "sortChallenges": [
+    {
+      "id": "sort-1",
+      "title": "Concept Classification",
+      "prompt": "Sort each item into its proper category.",
+      "categories": ["Category A", "Category B"],
+      "items": [{ "id": "si-1", "text": "Concept item", "category": "Category A" }]
+    }
+  ]
+}
+Targets: 4-5 concepts (importance 60-99), 3-4 referenceTable rows, 2-3 misconceptions, 1-2 comparisons (3 rows each), 4 cornellCues, 2-3 feynmanPrompts, 1-2 sequenceChallenges (4-5 steps each), 1 sortChallenge (2-3 categories, 6 items). Valid JSON only.`;
+
+const FEYNMAN_GRADER_PROMPT = `You are SCHOLIA Feynman Coach. Grade the student's plain-English explanation against the provided academic source material. Return ONLY valid JSON:
+{
+  "score": 82,
+  "verdict": "Strong conceptual grasp with one missing causal step",
+  "strengths": ["2 concise things the student explained accurately"],
+  "gaps": ["1-2 missing nuances or inaccuracies to sharpen"],
+  "idealSummary": "A crisp 2-3 sentence model plain-English explanation."
+}`;
+
+function normalizeAnalysisAndExtras(raw: Record<string, unknown>) {
   const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
   const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
-  const studyGuide = arr<Record<string, unknown>>(raw.studyGuide).map((s, idx) => ({
-    id: str(s.id, `sec-${idx + 1}`),
-    title: str(s.title, `Topic ${idx + 1}`),
-    tag: str(s.tag, 'Core'),
-    summary: str(s.summary, ''),
-    bullets: arr<string>(s.bullets).map((b) => str(b)).filter(Boolean),
-    keyTerms: arr<Record<string, unknown>>(s.keyTerms)
-      .map((kt) => ({ term: str(kt.term), definition: str(kt.definition) }))
-      .filter((kt) => kt.term && kt.definition),
-    subtopics: arr<Record<string, unknown>>(s.subtopics)
-      .map((st, sIdx) => ({
-        id: str(st.id, `sub-${idx + 1}-${sIdx + 1}`),
-        title: str(st.title),
-        tag: str(st.tag, 'Concept'),
-        detail: str(st.detail),
+  const rawAnalysis = (raw.analysis && typeof raw.analysis === 'object'
+    ? raw.analysis
+    : raw) as Record<string, unknown>;
+
+  const lvlRaw = str(rawAnalysis.complexityLevel, 'Intermediate');
+  const complexityLevel = (['Introductory', 'Intermediate', 'Advanced'].includes(lvlRaw)
+    ? lvlRaw
+    : 'Intermediate') as 'Introductory' | 'Intermediate' | 'Advanced';
+
+  const analysis = {
+    complexityLevel,
+    bloomFocus: str(rawAnalysis.bloomFocus, 'Conceptual Mastery & Applied Recall'),
+    keyThemes: arr<string>(rawAnalysis.keyThemes).map((t) => str(t)).filter(Boolean).slice(0, 6),
+    concepts: arr<Record<string, unknown>>(rawAnalysis.concepts)
+      .map((c) => ({
+        name: str(c.name),
+        importance: Math.max(40, Math.min(100, Math.round(Number(c.importance) || 80))),
+        category: str(c.category, 'Core'),
+        summary: str(c.summary),
       }))
-      .filter((st) => st.title),
-  })).filter((s) => s.title);
+      .filter((c) => c.name)
+      .slice(0, 6),
+    referenceTable: arr<Record<string, unknown>>(rawAnalysis.referenceTable)
+      .map((r) => {
+        const kRaw = str(r.kind, 'Fact');
+        const kind = (['Formula', 'Process', 'Fact', 'Figure', 'Rule'].includes(kRaw) ? kRaw : 'Fact') as
+          | 'Formula'
+          | 'Process'
+          | 'Fact'
+          | 'Figure'
+          | 'Rule';
+        return {
+          label: str(r.label),
+          kind,
+          value: str(r.value),
+          examTip: str(r.examTip),
+        };
+      })
+      .filter((r) => r.label && r.value)
+      .slice(0, 6),
+    misconceptions: arr<Record<string, unknown>>(rawAnalysis.misconceptions)
+      .map((m) => ({
+        myth: str(m.myth),
+        reality: str(m.reality),
+        topicTag: str(m.topicTag, 'Exam Trap'),
+      }))
+      .filter((m) => m.myth && m.reality)
+      .slice(0, 4),
+    comparisons: arr<Record<string, unknown>>(rawAnalysis.comparisons)
+      .map((cmp, idx) => ({
+        id: str(cmp.id, `cmp-${idx + 1}`),
+        title: str(cmp.title),
+        leftLabel: str(cmp.leftLabel, 'Concept A'),
+        rightLabel: str(cmp.rightLabel, 'Concept B'),
+        rows: arr<Record<string, unknown>>(cmp.rows)
+          .map((row) => ({
+            criterion: str(row.criterion),
+            left: str(row.left),
+            right: str(row.right),
+          }))
+          .filter((row) => row.criterion && (row.left || row.right)),
+      }))
+      .filter((cmp) => cmp.title && cmp.rows.length > 0)
+      .slice(0, 3),
+    cornellCues: arr<Record<string, unknown>>(rawAnalysis.cornellCues)
+      .map((c) => ({ cue: str(c.cue), notes: str(c.notes) }))
+      .filter((c) => c.cue && c.notes)
+      .slice(0, 6),
+    feynmanPrompts: arr<string>(rawAnalysis.feynmanPrompts).map((p) => str(p)).filter(Boolean).slice(0, 4),
+  };
+
+  const sequenceChallenges = arr<Record<string, unknown>>(raw.sequenceChallenges)
+    .map((s, idx) => ({
+      id: str(s.id, `seq-${idx + 1}`),
+      title: str(s.title, `Sequence ${idx + 1}`),
+      prompt: str(s.prompt, 'Arrange the steps in their true order from first to last.'),
+      steps: arr<string>(s.steps).map((st) => str(st)).filter(Boolean).slice(0, 6),
+    }))
+    .filter((s) => s.steps.length >= 3);
+
+  const sortChallenges = arr<Record<string, unknown>>(raw.sortChallenges)
+    .map((sc, idx) => {
+      const categories = arr<string>(sc.categories).map((c) => str(c)).filter(Boolean).slice(0, 3);
+      const items = arr<Record<string, unknown>>(sc.items)
+        .map((it, iIdx) => ({
+          id: str(it.id, `si-${idx + 1}-${iIdx + 1}`),
+          text: str(it.text),
+          category: str(it.category),
+        }))
+        .filter((it) => it.text && categories.includes(it.category));
+      return {
+        id: str(sc.id, `sort-${idx + 1}`),
+        title: str(sc.title, `Category Sort ${idx + 1}`),
+        prompt: str(sc.prompt, 'Assign each item to its proper category.'),
+        categories,
+        items,
+      };
+    })
+    .filter((sc) => sc.categories.length >= 2 && sc.items.length >= 3);
+
+  return { analysis, sequenceChallenges, sortChallenges };
+}
+
+function normalizeDeck(
+  raw: Record<string, unknown>,
+  extraRaw: Record<string, unknown> | null,
+  req: GenerateStudyRequest,
+  providerUsed: string
+) {
+  const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+  const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+  const studyGuide = arr<Record<string, unknown>>(raw.studyGuide)
+    .map((s, idx) => ({
+      id: str(s.id, `sec-${idx + 1}`),
+      title: str(s.title, `Topic ${idx + 1}`),
+      tag: str(s.tag, 'Core'),
+      summary: str(s.summary, ''),
+      bullets: arr<string>(s.bullets).map((b) => str(b)).filter(Boolean),
+      keyTerms: arr<Record<string, unknown>>(s.keyTerms)
+        .map((kt) => ({ term: str(kt.term), definition: str(kt.definition) }))
+        .filter((kt) => kt.term && kt.definition),
+      subtopics: arr<Record<string, unknown>>(s.subtopics)
+        .map((st, sIdx) => ({
+          id: str(st.id, `sub-${idx + 1}-${sIdx + 1}`),
+          title: str(st.title),
+          tag: str(st.tag, 'Concept'),
+          detail: str(st.detail),
+        }))
+        .filter((st) => st.title),
+    }))
+    .filter((s) => s.title);
 
   const mcqs = arr<Record<string, unknown>>(raw.mcqs)
     .map((q, idx) => {
@@ -420,7 +610,7 @@ function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, 
     .map((r, rIdx) => ({
       id: str(r.id, `match-${rIdx + 1}`),
       title: str(r.title, `Round ${rIdx + 1} — Concept Matching`),
-      subtitle: str(r.subtitle, 'Draw or tap lines connecting each term to its matching definition.'),
+      subtitle: str(r.subtitle, 'Connect each term to its matching definition.'),
       pairs: arr<Record<string, unknown>>(r.pairs)
         .map((p, pIdx) => ({
           id: str(p.id, `p-${rIdx + 1}-${pIdx + 1}`),
@@ -484,6 +674,8 @@ function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, 
     .filter((m) => m.term && m.clue)
     .slice(0, 6);
 
+  const extras = extraRaw ? normalizeAnalysisAndExtras(extraRaw) : null;
+
   const defaultTitle =
     req.title?.trim() ||
     req.filesMeta?.[0]?.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ') ||
@@ -504,6 +696,7 @@ function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, 
       detail: f.detail,
     })),
     sourceTextSnippet: (req.sourceText ?? '').slice(0, 14000),
+    textStats: req.textStats,
     executiveSummary: str(raw.executiveSummary, 'Structured AI study guide synthesized from your attached materials.'),
     keyTakeaways: arr<string>(raw.keyTakeaways).map((t) => str(t)).filter(Boolean),
     studyGuide,
@@ -513,6 +706,9 @@ function normalizeDeck(raw: Record<string, unknown>, req: GenerateStudyRequest, 
     clozeItems,
     trueFalseItems,
     memoryPairs,
+    sequenceChallenges: extras?.sequenceChallenges ?? [],
+    sortChallenges: extras?.sortChallenges ?? [],
+    analysis: extras?.analysis,
   };
 }
 
@@ -528,6 +724,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: 'scholia-study',
+        version: '2.0.0',
         geminiServerKeyConfigured: Boolean(env.GEMINI_API_KEY),
         workersAiAvailable: Boolean(env.AI),
         defaultModel: env.DEFAULT_GEMINI_MODEL || 'gemini-2.5-flash',
@@ -559,12 +756,17 @@ export default {
           difficultyNote,
           focusNote,
           body.title ? `Preferred title hint: ${body.title}` : '',
-          sourceText ? `LEARNING MATERIAL TEXT:\n${sourceText.slice(0, 32000)}` : 'Extract all learning material directly from the attached image(s).',
+          sourceText
+            ? `LEARNING MATERIAL TEXT:\n${sourceText.slice(0, 32000)}`
+            : 'Extract all learning material directly from the attached image(s).',
         ]
           .filter(Boolean)
           .join('\n\n');
 
-        const runJsonPart = async (systemPrompt: string): Promise<{ data: Record<string, unknown>; providerLabel: string }> => {
+        const runJsonPart = async (
+          systemPrompt: string,
+          maxTokens = 2000
+        ): Promise<{ data: Record<string, unknown>; providerLabel: string }> => {
           let lastErr: unknown;
           for (let attempt = 0; attempt < 2; attempt++) {
             try {
@@ -573,7 +775,7 @@ export default {
                 userPrompt,
                 images,
                 expectJson: true,
-                maxTokens: 2000,
+                maxTokens,
               });
               return { data: extractJsonObject(res.text), providerLabel: res.providerLabel };
             } catch (e) {
@@ -583,16 +785,60 @@ export default {
           throw lastErr;
         };
 
-        const [coreRes, gamesRes] = await Promise.all([
-          runJsonPart(CORE_GUIDE_EXAM_PROMPT),
-          runJsonPart(INTERACTIVE_GAMES_PROMPT),
+        const [coreRes, gamesRes, analysisRes] = await Promise.all([
+          runJsonPart(CORE_GUIDE_EXAM_PROMPT, 2000),
+          runJsonPart(INTERACTIVE_GAMES_PROMPT, 2000),
+          runJsonPart(DEEP_ANALYSIS_AND_STRATEGIES_PROMPT, 2100).catch(() => null),
         ]);
 
         const merged = { ...coreRes.data, ...gamesRes.data };
-        const deck = normalizeDeck(merged, body, coreRes.providerLabel);
+        const deck = normalizeDeck(merged, analysisRes?.data ?? null, body, coreRes.providerLabel);
         return jsonResponse({ ok: true, deck });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to generate study set.';
+        return jsonResponse({ error: message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/analyze-document' && request.method === 'POST') {
+      try {
+        const body = (await request.json()) as AnalyzeDocumentRequest;
+        const { text, providerLabel } = await runModel(request, env, {
+          systemPrompt: DEEP_ANALYSIS_AND_STRATEGIES_PROMPT,
+          userPrompt: `Study deck: ${body.deckTitle}\n\nSOURCE MATERIAL:\n${(body.sourceText ?? '').slice(0, 22000)}`,
+          expectJson: true,
+          maxTokens: 2100,
+        });
+        const parsed = extractJsonObject(text);
+        const normalized = normalizeAnalysisAndExtras(parsed);
+        return jsonResponse({ ok: true, providerUsed: providerLabel, ...normalized });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Document analysis failed.';
+        return jsonResponse({ error: message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/grade-feynman' && request.method === 'POST') {
+      try {
+        const body = (await request.json()) as GradeFeynmanRequest;
+        const { text, providerLabel } = await runModel(request, env, {
+          systemPrompt: FEYNMAN_GRADER_PROMPT,
+          userPrompt: `Deck: ${body.deckTitle}\nPrompt: ${body.conceptPrompt}\n\nStudent plain-English explanation:\n${body.studentExplanation}\n\nReference source material:\n${(body.sourceText ?? '').slice(0, 14000)}`,
+          expectJson: true,
+          maxTokens: 900,
+        });
+        const parsed = extractJsonObject(text);
+        const feedback = {
+          score: Math.max(0, Math.min(100, Math.round(Number(parsed.score) || 70))),
+          verdict: typeof parsed.verdict === 'string' ? parsed.verdict : 'Solid explanation.',
+          strengths: Array.isArray(parsed.strengths) ? parsed.strengths.map(String) : [],
+          gaps: Array.isArray(parsed.gaps) ? parsed.gaps.map(String) : [],
+          idealSummary: typeof parsed.idealSummary === 'string' ? parsed.idealSummary : '',
+          providerUsed: providerLabel,
+        };
+        return jsonResponse({ ok: true, feedback });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Feynman grading failed.';
         return jsonResponse({ error: message }, 500);
       }
     }
@@ -613,7 +859,8 @@ export default {
         }
 
         const { text, providerLabel } = await runModel(request, env, {
-          systemPrompt: 'You are SCHOLIA. Output ONLY valid JSON matching the requested schema, grounded strictly in the provided study text.',
+          systemPrompt:
+            'You are SCHOLIA. Output ONLY valid JSON matching the requested schema, grounded strictly in the provided study text.',
           userPrompt: `Study deck: ${body.deckTitle}\n${schemaHint}\nAvoid repeating: ${existing}\n\nSOURCE MATERIAL:\n${(body.sourceText ?? '').slice(0, 18000)}`,
           expectJson: true,
         });

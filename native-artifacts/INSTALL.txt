@@ -1,0 +1,1 @@
+Scholia 1.0.0 native iOS 16+ IPA prepared for sideload signing (Sideloadly, AltStore, SideStore, or TrollStore). Connects directly to https://scholia-study.youssef-elboraei-2010.workers.dev with camera & photo library support.

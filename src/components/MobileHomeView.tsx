@@ -1,4 +1,16 @@
-import { BookOpen, Camera, FileText, Layers, Link2, ListChecks, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  BarChart3,
+  BookOpen,
+  Camera,
+  ClipboardList,
+  FileText,
+  Layers,
+  Link2,
+  ListChecks,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { DeckProgress, StudyDeck, StudyTab } from '../types/study';
 import { computeDeckMastery, defaultProgress } from '../lib/storage';
 
@@ -8,7 +20,7 @@ interface MobileHomeViewProps {
   progressMap: Record<string, DeckProgress>;
   onSelectDeck: (deckId: string) => void;
   onDeleteDeck: (deckId: string) => void;
-  onNavigateTab: (tab: StudyTab) => void;
+  onNavigateTab: (tab: StudyTab, matchMode?: 'diagram' | 'paper') => void;
   onOpenUpload: (initialFiles?: File[]) => void;
 }
 
@@ -31,7 +43,7 @@ export function MobileHomeView({
 
   return (
     <div className="space-y-6 pb-4">
-      {/* Drop or Scan Hero Box — faithfully matching Design B Mobile */}
+      {/* Drop or Scan Hero Box — Design B Mobile */}
       <div className="rounded-2xl border border-dashed border-[#3B3934] bg-[#131315] p-6 text-center transition-colors hover:border-[#E5C185]/60">
         <button
           type="button"
@@ -43,7 +55,7 @@ export function MobileHomeView({
           </div>
           <h2 className="text-base font-medium text-[#F4F1EA]">Drop or Scan</h2>
           <p className="text-xs text-[#9B978E] mt-1 tracking-wide">
-            PDF &nbsp;·&nbsp; Word &nbsp;·&nbsp; PPT &nbsp;·&nbsp; Image
+            PDF &nbsp;·&nbsp; Word &nbsp;·&nbsp; PPT &nbsp;·&nbsp; Excel &nbsp;·&nbsp; Image
           </p>
         </button>
 
@@ -133,7 +145,7 @@ export function MobileHomeView({
         </div>
       </div>
 
-      {/* 2x2 Dark Mode Launcher Grid (Design B Mobile) */}
+      {/* Study Suite Launcher Grid */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <span className="text-xs text-[#9B978E] truncate">
@@ -144,48 +156,72 @@ export function MobileHomeView({
           <button
             type="button"
             onClick={() => onNavigateTab('guide')}
-            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-5 flex flex-col items-center justify-center gap-2.5 min-h-[116px] transition-all cursor-pointer"
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
           >
-            <BookOpen className="w-6 h-6 text-[#D8D3C8] stroke-[1.5]" />
+            <BookOpen className="w-5 h-5 text-[#D8D3C8] stroke-[1.5]" />
             <span className="text-sm font-medium text-[#F4F1EA]">Study Guide</span>
             <span className="font-mono-label text-[10px] text-[#8E8A82]">
-              {activeDeck.studyGuide.length} units
+              Cornell · Map · Blur
             </span>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigateTab('match')}
-            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-5 flex flex-col items-center justify-center gap-2.5 min-h-[116px] transition-all cursor-pointer"
+            onClick={() => onNavigateTab('analysis')}
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
           >
-            <Link2 className="w-6 h-6 text-[#E5C185] stroke-[1.5]" />
-            <span className="text-sm font-medium text-[#F4F1EA]">Line Match</span>
+            <BarChart3 className="w-5 h-5 text-[#E5C185] stroke-[1.5]" />
+            <span className="text-sm font-medium text-[#F4F1EA]">Doc Analysis</span>
             <span className="font-mono-label text-[10px] text-[#8E8A82]">
-              {activeDeck.lineMatchRounds.length} rounds
+              Traps · Matrix · Stats
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('match', 'paper')}
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
+          >
+            <ClipboardList className="w-5 h-5 text-[#E5C185] stroke-[1.5]" />
+            <span className="text-sm font-medium text-[#F4F1EA]">Matching Paper</span>
+            <span className="font-mono-label text-[10px] text-[#8E8A82]">
+              1–6 Words · A–F Bank
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('match', 'diagram')}
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
+          >
+            <Link2 className="w-5 h-5 text-[#D8D3C8] stroke-[1.5]" />
+            <span className="text-sm font-medium text-[#F4F1EA]">Line Diagram</span>
+            <span className="font-mono-label text-[10px] text-[#8E8A82]">
+              {activeDeck.lineMatchRounds.length} visual rounds
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigateTab('exam')}
-            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-5 flex flex-col items-center justify-center gap-2.5 min-h-[116px] transition-all cursor-pointer"
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
           >
-            <ListChecks className="w-6 h-6 text-[#D8D3C8] stroke-[1.5]" />
-            <span className="text-sm font-medium text-[#F4F1EA]">MCQ Quiz</span>
+            <ListChecks className="w-5 h-5 text-[#D8D3C8] stroke-[1.5]" />
+            <span className="text-sm font-medium text-[#F4F1EA]">Practice Exam</span>
             <span className="font-mono-label text-[10px] text-[#8E8A82]">
-              {activeDeck.mcqs.length} questions
+              {activeDeck.mcqs.length} Qs · Timed
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigateTab('flashcards')}
-            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-5 flex flex-col items-center justify-center gap-2.5 min-h-[116px] transition-all cursor-pointer"
+            className="rounded-2xl border border-[#24242A] bg-[#141417] hover:border-[#E5C185]/50 p-4 flex flex-col items-center justify-center gap-2 min-h-[108px] transition-all cursor-pointer"
           >
-            <Layers className="w-6 h-6 text-[#D8D3C8] stroke-[1.5]" />
+            <Layers className="w-5 h-5 text-[#D8D3C8] stroke-[1.5]" />
             <span className="text-sm font-medium text-[#F4F1EA]">Flashcards</span>
             <span className="font-mono-label text-[10px] text-[#8E8A82]">
-              {activeDeck.flashcards.length} cards
+              Flip &amp; Write-In
             </span>
           </button>
         </div>
@@ -198,13 +234,13 @@ export function MobileHomeView({
           <div className="flex items-center gap-2.5">
             <Sparkles className="w-4 h-4 text-[#E5C185]" />
             <div className="text-left">
-              <div className="text-xs font-medium text-[#F4F1EA]">Interactive Study Games</div>
+              <div className="text-xs font-medium text-[#F4F1EA]">Interactive Study Lab (8 Modes)</div>
               <div className="text-[11px] text-[#8E8A82]">
-                Cloze Fill · True/False Blitz · Concept Memory Grid
+                Sequence · Sorter · Feynman AI · Cloze · Blitz · Memory
               </div>
             </div>
           </div>
-          <span className="font-mono-label text-[11px] text-[#E5C185]">Play</span>
+          <span className="font-mono-label text-[11px] text-[#E5C185]">Open</span>
         </button>
       </div>
     </div>

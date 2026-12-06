@@ -72,3 +72,28 @@
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Crisp print styling for Exam-Paper Matching Worksheets & Study Sheets */
+@media print {
+  body,
+  html {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet {
+    background: #ffffff !important;
+    color: #111111 !important;
+    border-color: #cccccc !important;
+    box-shadow: none !important;
+  }
+  .print-sheet * {
+    color: #111111 !important;
+    background: transparent !important;
+    border-color: #cccccc !important;
+  }
+}

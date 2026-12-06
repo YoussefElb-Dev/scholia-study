@@ -19,6 +19,22 @@ export const SAMPLE_DECKS: StudyDeck[] = [
     ],
     sourceTextSnippet:
       'Cellular respiration harvests chemical energy from glucose through glycolysis, pyruvate oxidation, the citric acid cycle, and oxidative phosphorylation. Chemiosmosis couples proton motive force across the inner mitochondrial membrane to ATP synthase. DNA replication is semiconservative, proceeding 5-prime to 3-prime via DNA polymerase III with leading and lagging strands (Okazaki fragments). Gene expression moves from transcription (RNA polymerase) to mRNA processing (5-prime cap, poly-A tail, splicing) and translation at ribosomes.',
+    textStats: {
+      wordCount: 3840,
+      sentenceCount: 196,
+      estimatedReadMinutes: 19,
+      lexicalDiversityPct: 41,
+      topKeywords: [
+        { word: 'Mitochondrial', count: 38 },
+        { word: 'Phosphorylation', count: 31 },
+        { word: 'Polymerase', count: 29 },
+        { word: 'Chemiosmosis', count: 24 },
+        { word: 'Glycolysis', count: 22 },
+        { word: 'Transcription', count: 19 },
+        { word: 'Okazaki', count: 16 },
+        { word: 'Spliceosome', count: 14 },
+      ],
+    },
     executiveSummary:
       'This review unit synthesizes how eukaryotic cells convert biochemical energy via mitochondrial chemiosmosis and preserve heritable information through semiconservative DNA replication and regulated gene expression.',
     keyTakeaways: [
@@ -366,6 +382,120 @@ export const SAMPLE_DECKS: StudyDeck[] = [
       { id: 'mem-5', term: 'DNA Ligase', clue: 'Seals Okazaki backbone nicks' },
       { id: 'mem-6', term: 'Cristae', clue: 'Inner mitochondrial membrane folds' },
     ],
+    sequenceChallenges: [
+      {
+        id: 'seq-bio-1',
+        title: 'Stages of Aerobic Cellular Respiration',
+        prompt: 'Arrange the metabolic stages in the exact chronological sequence from glucose entry to maximal ATP yield.',
+        steps: [
+          'Glycolysis splits glucose into two pyruvate molecules in the cytosol',
+          'Pyruvate oxidation converts pyruvate to acetyl-CoA while releasing CO2',
+          'Citric acid cycle oxidizes acetyl-CoA in the mitochondrial matrix to load NADH and FADH2',
+          'Electron transport chain pumps H+ across the inner membrane toward terminal O2',
+          'ATP synthase harnesses proton-motive force via chemiosmosis to produce ATP',
+        ],
+      },
+      {
+        id: 'seq-bio-2',
+        title: 'Lagging Strand DNA Replication Order',
+        prompt: 'Place the enzymatic actions on the lagging strand into their exact mechanistic sequence.',
+        steps: [
+          'Helicase unwinds the double helix while topoisomerase relieves supercoiling',
+          'Primase lays down a short complementary RNA primer',
+          'DNA polymerase III elongates an Okazaki fragment 5′ → 3′ until the prior primer',
+          'DNA polymerase I removes the RNA primer and replaces it with DNA nucleotides',
+          'DNA ligase seals the final phosphodiester nick in the sugar-phosphate backbone',
+        ],
+      },
+    ],
+    sortChallenges: [
+      {
+        id: 'sort-bio-1',
+        title: 'Bioenergetics vs. Molecular Genetics',
+        prompt: 'Classify each enzyme, structure, or pathway into its correct cellular domain.',
+        categories: ['Bioenergetics', 'DNA Replication', 'RNA Expression'],
+        items: [
+          { id: 'sb-1', text: 'Phosphofructokinase (PFK)', category: 'Bioenergetics' },
+          { id: 'sb-2', text: 'Okazaki Fragments', category: 'DNA Replication' },
+          { id: 'sb-3', text: 'Spliceosome Intron Excision', category: 'RNA Expression' },
+          { id: 'sb-4', text: 'Proton-Motive Force', category: 'Bioenergetics' },
+          { id: 'sb-5', text: 'Topoisomerase Unwinding Relief', category: 'DNA Replication' },
+          { id: 'sb-6', text: '5′ Methylguanosine Cap', category: 'RNA Expression' },
+        ],
+      },
+    ],
+    analysis: {
+      complexityLevel: 'Intermediate',
+      bloomFocus: 'Mechanistic Analysis & Experimental Prediction (Uncouplers, Enzyme Mutations)',
+      keyThemes: ['Energy Coupling', 'Compartmentalization', '5′→3′ Polarity', 'Feedback Regulation'],
+      concepts: [
+        { name: 'Chemiosmosis & Proton Gradient', importance: 96, category: 'Bioenergetics', summary: 'Primary ATP-producing engine connecting redox energy to mechanical rotor catalysis.' },
+        { name: 'Antiparallel 5′→3′ DNA Synthesis', importance: 92, category: 'Genetics', summary: 'Explains why leading and lagging strands require asymmetric replication machinery.' },
+        { name: 'Allosteric Feedback (PFK)', importance: 84, category: 'Regulation', summary: 'Prevents wasteful catabolism when cellular ATP and citrate pools are abundant.' },
+        { name: 'Eukaryotic Pre-mRNA Splicing', importance: 81, category: 'Gene Expression', summary: 'Expands protein diversity via alternative exon combinations prior to export.' },
+        { name: 'Anaerobic NAD+ Regeneration', importance: 76, category: 'Bioenergetics', summary: 'Keeps cytosolic glycolysis running without oxygen by oxidizing NADH via fermentation.' },
+      ],
+      referenceTable: [
+        { label: 'Glycolysis Net Yield', kind: 'Formula', value: '2 ATP + 2 NADH + 2 Pyruvate', examTip: 'Exams love testing gross (4) vs. net (2) ATP.' },
+        { label: 'Oxidative Phosphorylation', kind: 'Process', value: '~26–28 ATP per glucose', examTip: 'Requires intact inner membrane + O2 at Complex IV.' },
+        { label: 'DNA Pol Elongation Rule', kind: 'Rule', value: 'Reads 3′→5′, writes 5′→3′', examTip: 'Never confuse template reading direction with synthesis direction.' },
+        { label: 'Polymerase Proofreading', kind: 'Figure', value: '~1 error per 10⁹ base pairs', examTip: '3′→5′ exonuclease domain catches mismatched dNTPs.' },
+      ],
+      misconceptions: [
+        {
+          myth: 'Fermentation produces large amounts of ATP directly from pyruvate.',
+          reality: 'Fermentation yields zero additional ATP; its sole job is oxidizing NADH back to NAD+ so glycolysis can keep making 2 net ATP.',
+          topicTag: 'Metabolic Pathways & Glycolysis',
+        },
+        {
+          myth: 'Introns are translated into proteins while exons exit the nucleus and are discarded.',
+          reality: 'Exons are the expressed coding segments kept in mature mRNA; introns are intervening sequences excised by the spliceosome.',
+          topicTag: 'Transcription & RNA Processing',
+        },
+        {
+          myth: 'Chemical uncouplers stop the electron transport chain from consuming oxygen.',
+          reality: 'Uncouplers collapse the H+ gradient and halt ATP synthase, causing ETC electron flow and O2 consumption to speed up as heat.',
+          topicTag: 'Oxidative Phosphorylation & Chemiosmosis',
+        },
+      ],
+      comparisons: [
+        {
+          id: 'cmp-bio-1',
+          title: 'Glycolysis vs. Oxidative Phosphorylation',
+          leftLabel: 'Glycolysis',
+          rightLabel: 'Oxidative Phosphorylation',
+          rows: [
+            { criterion: 'Location', left: 'Cytosol', right: 'Inner mitochondrial membrane (cristae)' },
+            { criterion: 'Oxygen Required?', left: 'No (anaerobic)', right: 'Yes (O2 is terminal electron acceptor)' },
+            { criterion: 'ATP Mechanism', left: 'Substrate-level phosphorylation', right: 'Chemiosmosis via ATP synthase' },
+            { criterion: 'Net ATP / Glucose', left: '2 ATP', right: '~26–28 ATP' },
+          ],
+        },
+        {
+          id: 'cmp-bio-2',
+          title: 'Leading Strand vs. Lagging Strand',
+          leftLabel: 'Leading Strand',
+          rightLabel: 'Lagging Strand',
+          rows: [
+            { criterion: 'Direction Relative to Fork', left: 'Synthesized toward replication fork', right: 'Synthesized away from replication fork' },
+            { criterion: 'Continuity', left: 'Continuous single strand', right: 'Discontinuous Okazaki fragments' },
+            { criterion: 'RNA Primers Needed', left: 'One primer at origin', right: 'Repeated primer for every fragment' },
+            { criterion: 'DNA Ligase Role', left: 'Minimal', right: 'Essential to seal every fragment nick' },
+          ],
+        },
+      ],
+      cornellCues: [
+        { cue: 'Why is PFK called the pacemaker of glycolysis?', notes: 'Catalyzes the committed step; allosterically inhibited by high ATP & citrate and activated by AMP.' },
+        { cue: 'What drives ATP synthase rotation?', notes: 'Downhill flow of H+ ions from the intermembrane space back into the matrix down the proton-motive force.' },
+        { cue: 'Why does DNA need primase before DNA Pol III?', notes: 'DNA polymerase III can only extend an existing 3′-OH end; primase starts the chain with an RNA primer.' },
+        { cue: 'How does one gene encode multiple proteins?', notes: 'Alternative splicing joins different combinations of exons from the same pre-mRNA transcript.' },
+      ],
+      feynmanPrompts: [
+        'Explain chemiosmosis and why a leaky inner mitochondrial membrane stops ATP production as if teaching a bright 14-year-old.',
+        'Explain why DNA replication has both a leading strand and a lagging strand without using jargon before defining it.',
+        'Explain why skeletal muscles use lactic acid fermentation during an all-out sprint even though fermentation makes no ATP of its own.',
+      ],
+    },
   },
   {
     id: 'deck_macro_econ_sample',
@@ -385,6 +515,20 @@ export const SAMPLE_DECKS: StudyDeck[] = [
     ],
     sourceTextSnippet:
       'Central banks steer inflation and employment through open market operations, the policy interest rate, and reserve requirements. The Phillips Curve illustrates short-run trade-offs between inflation and unemployment. Fiscal multipliers amplify changes in autonomous government spending depending on the marginal propensity to consume (MPC).',
+    textStats: {
+      wordCount: 2410,
+      sentenceCount: 132,
+      estimatedReadMinutes: 13,
+      lexicalDiversityPct: 45,
+      topKeywords: [
+        { word: 'Inflation', count: 32 },
+        { word: 'Multiplier', count: 25 },
+        { word: 'Interest', count: 23 },
+        { word: 'Reserves', count: 18 },
+        { word: 'Aggregate', count: 17 },
+        { word: 'Fiscal', count: 15 },
+      ],
+    },
     executiveSummary:
       'An analytical overview of how central banks and treasuries stabilize aggregate demand, manage inflation expectations, and counter recessionary or overheating output gaps.',
     keyTakeaways: [
@@ -509,5 +653,75 @@ export const SAMPLE_DECKS: StudyDeck[] = [
       { id: 'mem-ec-3', term: 'OMO Purchase', clue: 'Injects reserves, lowers rates' },
       { id: 'mem-ec-4', term: 'Crowding Out', clue: 'Deficits dampen private investment' },
     ],
+    sequenceChallenges: [
+      {
+        id: 'seq-ec-1',
+        title: 'Monetary Transmission Mechanism',
+        prompt: 'Order the causal chain following an expansionary open market bond purchase.',
+        steps: [
+          'Central bank purchases government securities from primary dealers',
+          'Commercial bank reserves increase and the short-term policy interest rate falls',
+          'Lower real borrowing costs stimulate business investment and durable consumption',
+          'Aggregate demand shifts right, closing a recessionary output gap',
+        ],
+      },
+    ],
+    sortChallenges: [
+      {
+        id: 'sort-ec-1',
+        title: 'Expansionary vs. Contractionary Tools',
+        prompt: 'Classify each policy move by its effect on aggregate demand.',
+        categories: ['Expansionary (Stimulate)', 'Contractionary (Cool Inflation)'],
+        items: [
+          { id: 'se-1', text: 'Open market bond purchase', category: 'Expansionary (Stimulate)' },
+          { id: 'se-2', text: 'Raising the policy interest rate', category: 'Contractionary (Cool Inflation)' },
+          { id: 'se-3', text: 'Selling Treasury securities', category: 'Contractionary (Cool Inflation)' },
+          { id: 'se-4', text: 'Infrastructure spending bill', category: 'Expansionary (Stimulate)' },
+        ],
+      },
+    ],
+    analysis: {
+      complexityLevel: 'Intermediate',
+      bloomFocus: 'Policy Causality & Quantitative Multiplier Analysis',
+      keyThemes: ['Monetary Transmission', 'Fiscal Multipliers', 'Inflation Expectations'],
+      concepts: [
+        { name: 'Open Market Operations', importance: 94, category: 'Monetary', summary: 'Primary liquidity lever adjusting short-term nominal interest rates.' },
+        { name: 'Fiscal Spending Multiplier', importance: 89, category: 'Fiscal', summary: 'Amplifies autonomous spending shocks via repeated household consumption rounds.' },
+        { name: 'Long-Run Neutrality (LRAS)', importance: 85, category: 'Equilibrium', summary: 'Potential GDP depends on real resources, not nominal money supply.' },
+      ],
+      referenceTable: [
+        { label: 'Spending Multiplier', kind: 'Formula', value: '1 / (1 − MPC)', examTip: 'Always larger in magnitude than the tax multiplier by 1.' },
+        { label: 'Tax Multiplier', kind: 'Formula', value: '−MPC / (1 − MPC)', examTip: 'Negative sign reflects that tax hikes reduce spending.' },
+        { label: 'Fisher Equation', kind: 'Formula', value: 'r ≈ i − πᵉ', examTip: 'Investment decisions respond to the real rate r, not nominal i.' },
+      ],
+      misconceptions: [
+        {
+          myth: 'Cutting taxes by $100B stimulates GDP by the exact same amount as $100B in direct government purchases.',
+          reality: 'Households save a portion (1 − MPC) of a tax cut on the first round, so the tax multiplier is smaller in magnitude than the spending multiplier.',
+          topicTag: 'Fiscal Multipliers & Aggregate Demand',
+        },
+      ],
+      comparisons: [
+        {
+          id: 'cmp-ec-1',
+          title: 'Monetary Policy vs. Fiscal Policy',
+          leftLabel: 'Monetary Policy',
+          rightLabel: 'Fiscal Policy',
+          rows: [
+            { criterion: 'Authority', left: 'Central Bank', right: 'Legislature & Treasury' },
+            { criterion: 'Primary Levers', left: 'Policy rate & open market operations', right: 'Government spending & tax rates' },
+            { criterion: 'Implementation Lag', left: 'Fast (meets every few weeks)', right: 'Slow (legislative approval)' },
+          ],
+        },
+      ],
+      cornellCues: [
+        { cue: 'How does crowding out dampen fiscal stimulus?', notes: 'Higher government borrowing raises real interest rates, reducing private capital investment.' },
+        { cue: 'Why is LRAS vertical?', notes: 'Long-run output is constrained by labor, capital, and technology, not the aggregate price level.' },
+      ],
+      feynmanPrompts: [
+        'Explain why $1 of new government spending can raise total GDP by $4 when MPC is 0.75.',
+        'Explain the difference between nominal and real interest rates using a simple savings account example.',
+      ],
+    },
   },
 ];

@@ -1,10 +1,15 @@
 import type {
   AiConfig,
   AttachedSourceMeta,
+  CategorySortChallenge,
+  DocumentAnalysis,
+  DocumentTextStats,
   ExtractedImagePayload,
+  FeynmanFeedback,
   FlashcardItem,
   LineMatchRound,
   McqQuestion,
+  SequenceChallenge,
   StudyDeck,
 } from '../types/study';
 import { PRODUCTION_API_ORIGIN } from './storage';
@@ -53,6 +58,7 @@ async function directLocalProxyStudySet(
     sourceText: string;
     images: ExtractedImagePayload[];
     filesMeta: AttachedSourceMeta[];
+    textStats?: DocumentTextStats;
     difficulty: 'foundational' | 'standard' | 'rigorous';
     focusPrompt?: string;
   }
@@ -61,7 +67,7 @@ async function directLocalProxyStudySet(
   const contentParts: Array<Record<string, unknown>> = [
     {
       type: 'text',
-      text: `Create a SCHOLIA JSON study suite (${payload.difficulty} difficulty). ${payload.focusPrompt ? `Focus: ${payload.focusPrompt}` : ''}\nReturn ONLY JSON with keys: title, subject, estimatedMinutes, executiveSummary, keyTakeaways (array), studyGuide (4 sections with id,title,tag,summary,bullets,keyTerms[{term,definition}],subtopics[{id,title,tag,detail}]), mcqs (8 questions with id,question,options[4],correctIndex,explanation,topicTag,difficulty), lineMatchRounds (2 rounds of 5 pairs {id,term,definition}), flashcards (10 items {id,front,back,hint,topicTag}), clozeItems (5 items {id,before,answer,after,choices[4],hint}), trueFalseItems (6 items {id,statement,isTrue,explanation}), memoryPairs (6 items {id,term,clue}).\n\nMATERIAL:\n${payload.sourceText.slice(0, 28000)}`,
+      text: `Create a SCHOLIA JSON study suite (${payload.difficulty} difficulty). ${payload.focusPrompt ? `Focus: ${payload.focusPrompt}` : ''}\nReturn ONLY JSON with keys: title, subject, estimatedMinutes, executiveSummary, keyTakeaways, studyGuide, mcqs, lineMatchRounds, flashcards, clozeItems, trueFalseItems, memoryPairs, sequenceChallenges, sortChallenges, analysis (complexityLevel, bloomFocus, keyThemes, concepts, referenceTable, misconceptions, comparisons, cornellCues, feynmanPrompts).\n\nMATERIAL:\n${payload.sourceText.slice(0, 28000)}`,
     },
   ];
   for (const img of payload.images.slice(0, 4)) {
@@ -78,7 +84,7 @@ async function directLocalProxyStudySet(
     },
     body: JSON.stringify({
       model: config.model || 'gemini-2.5-flash',
-      temperature: 0.35,
+      temperature: 0.3,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: 'You are SCHOLIA. Return ONLY valid JSON.' },
@@ -105,6 +111,7 @@ async function directLocalProxyStudySet(
     providerUsed: `Local Proxy (${config.model})`,
     sources: payload.filesMeta,
     sourceTextSnippet: payload.sourceText.slice(0, 14000),
+    textStats: payload.textStats,
     executiveSummary: parsed.executiveSummary || 'Synthesized study guide from your uploaded materials.',
     keyTakeaways: parsed.keyTakeaways || [],
     studyGuide: parsed.studyGuide || [],
@@ -114,6 +121,9 @@ async function directLocalProxyStudySet(
     clozeItems: parsed.clozeItems || [],
     trueFalseItems: parsed.trueFalseItems || [],
     memoryPairs: parsed.memoryPairs || [],
+    sequenceChallenges: parsed.sequenceChallenges || [],
+    sortChallenges: parsed.sortChallenges || [],
+    analysis: parsed.analysis,
   };
 }
 
@@ -124,6 +134,7 @@ export async function generateStudySetApi(
     sourceText: string;
     images: ExtractedImagePayload[];
     filesMeta: AttachedSourceMeta[];
+    textStats?: DocumentTextStats;
     difficulty: 'foundational' | 'standard' | 'rigorous';
     focusPrompt?: string;
   }
@@ -143,7 +154,7 @@ export async function generateStudySetApi(
   if (!resp.ok || !data.deck) {
     throw new Error(data.error || `Generation failed (HTTP ${resp.status}).`);
   }
-  return data.deck;
+  return { ...data.deck, textStats: payload.textStats ?? data.deck.textStats };
 }
 
 export async function generateMoreApi(
@@ -170,6 +181,69 @@ export async function generateMoreApi(
     throw new Error(json.error || `Could not expand deck (HTTP ${resp.status}).`);
   }
   return json.data;
+}
+
+export async function analyzeDocumentApi(
+  config: AiConfig,
+  payload: {
+    deckTitle: string;
+    sourceText: string;
+  }
+): Promise<{
+  analysis: DocumentAnalysis;
+  sequenceChallenges: SequenceChallenge[];
+  sortChallenges: CategorySortChallenge[];
+  providerUsed?: string;
+}> {
+  const base = resolveWorkerApiBase(config);
+  const resp = await fetch(`${base}/api/analyze-document`, {
+    method: 'POST',
+    headers: buildHeaders(config),
+    body: JSON.stringify(payload),
+  });
+  const json = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    analysis?: DocumentAnalysis;
+    sequenceChallenges?: SequenceChallenge[];
+    sortChallenges?: CategorySortChallenge[];
+    providerUsed?: string;
+    error?: string;
+  };
+  if (!resp.ok || !json.analysis) {
+    throw new Error(json.error || `Document analysis failed (HTTP ${resp.status}).`);
+  }
+  return {
+    analysis: json.analysis,
+    sequenceChallenges: json.sequenceChallenges ?? [],
+    sortChallenges: json.sortChallenges ?? [],
+    providerUsed: json.providerUsed,
+  };
+}
+
+export async function gradeFeynmanApi(
+  config: AiConfig,
+  payload: {
+    deckTitle: string;
+    conceptPrompt: string;
+    studentExplanation: string;
+    sourceText: string;
+  }
+): Promise<FeynmanFeedback> {
+  const base = resolveWorkerApiBase(config);
+  const resp = await fetch(`${base}/api/grade-feynman`, {
+    method: 'POST',
+    headers: buildHeaders(config),
+    body: JSON.stringify(payload),
+  });
+  const json = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    feedback?: FeynmanFeedback;
+    error?: string;
+  };
+  if (!resp.ok || !json.feedback) {
+    throw new Error(json.error || `Feynman grading failed (HTTP ${resp.status}).`);
+  }
+  return json.feedback;
 }
 
 export async function askTutorApi(

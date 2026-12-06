@@ -1,11 +1,19 @@
-export type StudyTab = 'home' | 'guide' | 'exam' | 'match' | 'flashcards' | 'games';
+export type StudyTab = 'home' | 'guide' | 'analysis' | 'exam' | 'match' | 'flashcards' | 'games';
 
-export type GameKind = 'match' | 'cloze' | 'truefalse' | 'memory';
+export type GameKind =
+  | 'match'
+  | 'paper'
+  | 'cloze'
+  | 'truefalse'
+  | 'memory'
+  | 'sequence'
+  | 'sorter'
+  | 'feynman';
 
 export interface AttachedSourceMeta {
   id: string;
   name: string;
-  kind: 'pdf' | 'docx' | 'pptx' | 'image' | 'text';
+  kind: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'image' | 'text';
   sizeBytes: number;
   detail: string;
 }
@@ -14,6 +22,14 @@ export interface ExtractedImagePayload {
   name: string;
   mimeType: string;
   base64: string;
+}
+
+export interface DocumentTextStats {
+  wordCount: number;
+  sentenceCount: number;
+  estimatedReadMinutes: number;
+  lexicalDiversityPct: number;
+  topKeywords: Array<{ word: string; count: number }>;
 }
 
 export interface GuideTerm {
@@ -89,6 +105,85 @@ export interface MemoryPair {
   clue: string;
 }
 
+export interface SequenceChallenge {
+  id: string;
+  title: string;
+  prompt: string;
+  steps: string[];
+}
+
+export interface CategorySortItem {
+  id: string;
+  text: string;
+  category: string;
+}
+
+export interface CategorySortChallenge {
+  id: string;
+  title: string;
+  prompt: string;
+  categories: string[];
+  items: CategorySortItem[];
+}
+
+export interface DocumentConceptItem {
+  name: string;
+  importance: number;
+  category: string;
+  summary: string;
+}
+
+export interface ReferenceFactRow {
+  label: string;
+  kind: 'Formula' | 'Process' | 'Fact' | 'Figure' | 'Rule';
+  value: string;
+  examTip: string;
+}
+
+export interface MisconceptionItem {
+  myth: string;
+  reality: string;
+  topicTag: string;
+}
+
+export interface ComparisonMatrix {
+  id: string;
+  title: string;
+  leftLabel: string;
+  rightLabel: string;
+  rows: Array<{
+    criterion: string;
+    left: string;
+    right: string;
+  }>;
+}
+
+export interface CornellCueItem {
+  cue: string;
+  notes: string;
+}
+
+export interface DocumentAnalysis {
+  complexityLevel: 'Introductory' | 'Intermediate' | 'Advanced';
+  bloomFocus: string;
+  keyThemes: string[];
+  concepts: DocumentConceptItem[];
+  referenceTable: ReferenceFactRow[];
+  misconceptions: MisconceptionItem[];
+  comparisons: ComparisonMatrix[];
+  cornellCues: CornellCueItem[];
+  feynmanPrompts: string[];
+}
+
+export interface FeynmanFeedback {
+  score: number;
+  verdict: string;
+  strengths: string[];
+  gaps: string[];
+  idealSummary: string;
+  providerUsed?: string;
+}
+
 export interface StudyDeck {
   id: string;
   title: string;
@@ -98,6 +193,7 @@ export interface StudyDeck {
   providerUsed?: string;
   sources: AttachedSourceMeta[];
   sourceTextSnippet: string;
+  textStats?: DocumentTextStats;
   executiveSummary: string;
   keyTakeaways: string[];
   studyGuide: GuideSection[];
@@ -107,16 +203,26 @@ export interface StudyDeck {
   clozeItems: ClozeItem[];
   trueFalseItems: TrueFalseItem[];
   memoryPairs: MemoryPair[];
+  sequenceChallenges?: SequenceChallenge[];
+  sortChallenges?: CategorySortChallenge[];
+  analysis?: DocumentAnalysis;
 }
 
 export interface DeckProgress {
   masteredSectionIds: string[];
   mcqAnswers: Record<string, number>;
+  mcqBookmarks?: string[];
+  mcqConfidence?: Record<string, 'guess' | 'unsure' | 'confident'>;
   completedMatchRounds: string[];
+  completedPaperRounds?: string[];
   flashcardRatings: Record<string, 'again' | 'good' | 'mastered'>;
   bestBlitzScore: number;
   bestMemoryMoves: number | null;
   clozeSolvedIds: string[];
+  sequenceSolvedIds?: string[];
+  sorterSolvedIds?: string[];
+  feynmanScores?: Record<string, number>;
+  cornellSummaryDraft?: string;
 }
 
 export interface AiConfig {

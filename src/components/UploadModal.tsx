@@ -72,12 +72,13 @@ export function UploadModal({
         throw new Error('No readable text or images could be extracted from the attached files.');
       }
 
-      setStage('Synthesizing study guide, MCQ exam, line-matching diagrams, flashcards & games…');
+      setStage('Analyzing document structure & synthesizing study guide, exams, matching papers, and study lab…');
       const deck = await generateStudySetApi(aiConfig, {
         title: titleHint.trim() || undefined,
         sourceText: bundle.combinedText,
         images: bundle.images,
         filesMeta: bundle.metas,
+        textStats: bundle.textStats,
         difficulty,
         focusPrompt: focusPrompt.trim() || undefined,
       });
@@ -149,7 +150,7 @@ export function UploadModal({
               ref={inputRef}
               type="file"
               multiple
-              accept=".pdf,.docx,.pptx,.txt,.md,.csv,.html,.htm,.rtf,image/*"
+              accept=".pdf,.docx,.pptx,.xlsx,.odt,.epub,.txt,.md,.csv,.html,.htm,.rtf,image/*"
               className="hidden"
               onChange={(e) => {
                 if (e.target.files) addFiles(e.target.files);
@@ -161,7 +162,7 @@ export function UploadModal({
               Drop learning materials here or browse files
             </p>
             <p className="text-xs text-[#8E8A82] mt-1">
-              Supports PDF, Word (.docx), PowerPoint (.pptx), Images (JPG/PNG/WebP), Markdown, HTML &amp; Text
+              Supports PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), EPUB/ODT, Images, CSV, Markdown &amp; Text
             </p>
             <div className="mt-4 flex items-center justify-center gap-2.5 flex-wrap">
               <button

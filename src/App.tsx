@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   BookOpen,
   ChevronDown,
   FileText,
   Gamepad2,
   Home,
-  Layers,
   Link2,
   ListChecks,
   MessageSquare,
@@ -23,9 +23,10 @@ import {
   saveDecks,
   saveProgressMap,
 } from './lib/storage';
-import { generateMoreApi } from './lib/api';
+import { analyzeDocumentApi, generateMoreApi } from './lib/api';
 import { PracticeExamView } from './components/PracticeExamView';
 import { StudyGuideView } from './components/StudyGuideView';
+import { DocumentAnalysisView } from './components/DocumentAnalysisView';
 import { LineMatchView } from './components/LineMatchView';
 import { FlashcardsView } from './components/FlashcardsView';
 import { GamesHubView } from './components/GamesHubView';
@@ -36,10 +37,11 @@ import { TutorDrawer } from './components/TutorDrawer';
 
 const DESKTOP_TABS: Array<{ id: Exclude<StudyTab, 'home'>; label: string }> = [
   { id: 'guide', label: 'Study Guide' },
+  { id: 'analysis', label: 'Analysis' },
   { id: 'exam', label: 'Practice Exam' },
-  { id: 'match', label: 'Line Match' },
+  { id: 'match', label: 'Matching' },
   { id: 'flashcards', label: 'Flashcards' },
-  { id: 'games', label: 'Games' },
+  { id: 'games', label: 'Study Lab' },
 ];
 
 export default function App() {
@@ -53,6 +55,7 @@ export default function App() {
   const [tab, setTab] = useState<StudyTab>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'home' : 'exam'
   );
+  const [matchMode, setMatchMode] = useState<'diagram' | 'paper'>('diagram');
   const [deckMenuOpen, setDeckMenuOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<File[] | undefined>(undefined);
@@ -60,6 +63,7 @@ export default function App() {
   const [tutorOpen, setTutorOpen] = useState(false);
   const [tutorSeedPrompt, setTutorSeedPrompt] = useState<string | null>(null);
   const [generatingMoreKind, setGeneratingMoreKind] = useState<string | null>(null);
+  const [isAnalyzingDoc, setIsAnalyzingDoc] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0];
@@ -85,10 +89,15 @@ export default function App() {
     });
   };
 
+  const openMatchTab = (mode: 'diagram' | 'paper' = 'diagram') => {
+    setMatchMode(mode);
+    setTab('match');
+  };
+
   const handleDeckCreated = (newDeck: StudyDeck) => {
     setDecks((prev) => [newDeck, ...prev]);
     setActiveDeckId(newDeck.id);
-    setTab('exam');
+    setTab('guide');
     showToast(`Created “${newDeck.title}” via ${newDeck.providerUsed ?? 'AI'}`);
   };
 
@@ -152,12 +161,47 @@ export default function App() {
     }
   };
 
+  const handleRunDeepAnalysis = async () => {
+    setIsAnalyzingDoc(true);
+    try {
+      const sourceText =
+        activeDeck.sourceTextSnippet ||
+        activeDeck.studyGuide
+          .map((s) => `${s.title}: ${s.summary}\n${s.bullets.join('\n')}`)
+          .join('\n\n');
+      const result = await analyzeDocumentApi(aiConfig, {
+        deckTitle: activeDeck.title,
+        sourceText,
+      });
+      setDecks((prev) =>
+        prev.map((d) => {
+          if (d.id !== activeDeck.id) return d;
+          return {
+            ...d,
+            analysis: result.analysis,
+            sequenceChallenges:
+              result.sequenceChallenges.length > 0
+                ? result.sequenceChallenges
+                : d.sequenceChallenges,
+            sortChallenges:
+              result.sortChallenges.length > 0 ? result.sortChallenges : d.sortChallenges,
+          };
+        })
+      );
+      showToast('Deep document analysis & interactive drills updated.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Document analysis failed.');
+    } finally {
+      setIsAnalyzingDoc(false);
+    }
+  };
+
   const primaryFileName = activeDeck.sources[0]?.name ?? `${activeDeck.title}.pdf`;
 
   return (
     <div className="min-h-screen bg-[#0B0B0C] text-[#F4F1EA] flex flex-col">
       {/* Top Editorial Header (Design B) */}
-      <header className="sticky top-0 z-30 bg-[#0B0B0C]/92 backdrop-blur-md border-b border-[#1D1D21] safe-top">
+      <header className="no-print sticky top-0 z-30 bg-[#0B0B0C]/92 backdrop-blur-md border-b border-[#1D1D21] safe-top">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Wordmark */}
           <button
@@ -272,7 +316,7 @@ export default function App() {
         </div>
 
         {/* Desktop Centered Editorial Tab Bar */}
-        <nav className="hidden md:flex items-center justify-center gap-8 border-t border-[#18181C] px-6">
+        <nav className="hidden md:flex items-center justify-center gap-7 border-t border-[#18181C] px-6">
           {DESKTOP_TABS.map((t) => {
             const active = tab === t.id;
             return (
@@ -303,7 +347,10 @@ export default function App() {
             progressMap={progressMap}
             onSelectDeck={(id) => setActiveDeckId(id)}
             onDeleteDeck={handleDeleteDeck}
-            onNavigateTab={(next) => setTab(next)}
+            onNavigateTab={(next, mMode) => {
+              if (mMode) setMatchMode(mMode);
+              setTab(next);
+            }}
             onOpenUpload={(incoming) => {
               setPendingFiles(incoming);
               setUploadOpen(true);
@@ -321,8 +368,25 @@ export default function App() {
                 mcqAnswers: { ...curr.mcqAnswers, [qId]: optIdx },
               }))
             }
+            onToggleBookmark={(qId) =>
+              updateProgress((curr) => {
+                const list = curr.mcqBookmarks ?? [];
+                return {
+                  ...curr,
+                  mcqBookmarks: list.includes(qId)
+                    ? list.filter((id) => id !== qId)
+                    : [...list, qId],
+                };
+              })
+            }
+            onSetConfidence={(qId, level) =>
+              updateProgress((curr) => ({
+                ...curr,
+                mcqConfidence: { ...(curr.mcqConfidence ?? {}), [qId]: level },
+              }))
+            }
             onResetExam={() =>
-              updateProgress((curr) => ({ ...curr, mcqAnswers: {} }))
+              updateProgress((curr) => ({ ...curr, mcqAnswers: {}, mcqConfidence: {} }))
             }
             onToggleSectionMastery={(secId) =>
               updateProgress((curr) => {
@@ -360,12 +424,28 @@ export default function App() {
                 };
               })
             }
+            onSaveCornellDraft={(text) =>
+              updateProgress((curr) => ({ ...curr, cornellSummaryDraft: text }))
+            }
             onAskTutorAbout={(prompt) => {
               setTutorSeedPrompt(prompt);
               setTutorOpen(true);
             }}
             onJumpToExam={() => setTab('exam')}
-            onJumpToMatch={() => setTab('match')}
+            onJumpToMatch={(mode) => openMatchTab(mode ?? 'diagram')}
+            onJumpToAnalysis={() => setTab('analysis')}
+          />
+        )}
+
+        {tab === 'analysis' && (
+          <DocumentAnalysisView
+            deck={activeDeck}
+            onRunDeepAnalysis={handleRunDeepAnalysis}
+            isAnalyzing={isAnalyzingDoc}
+            onAskTutorAbout={(prompt) => {
+              setTutorSeedPrompt(prompt);
+              setTutorOpen(true);
+            }}
           />
         )}
 
@@ -373,6 +453,7 @@ export default function App() {
           <LineMatchView
             deck={activeDeck}
             progress={activeProgress}
+            initialMode={matchMode}
             onRoundComplete={(roundId) =>
               updateProgress((curr) => ({
                 ...curr,
@@ -380,6 +461,15 @@ export default function App() {
                   ? curr.completedMatchRounds
                   : [...curr.completedMatchRounds, roundId],
               }))
+            }
+            onPaperRoundComplete={(roundId) =>
+              updateProgress((curr) => {
+                const list = curr.completedPaperRounds ?? [];
+                return {
+                  ...curr,
+                  completedPaperRounds: list.includes(roundId) ? list : [...list, roundId],
+                };
+              })
             }
             onGenerateMoreRound={() => handleGenerateMore('lineMatch')}
             isGeneratingMore={generatingMoreKind === 'lineMatch'}
@@ -405,7 +495,9 @@ export default function App() {
           <GamesHubView
             deck={activeDeck}
             progress={activeProgress}
-            onOpenLineMatch={() => setTab('match')}
+            aiConfig={aiConfig}
+            onOpenLineMatch={() => openMatchTab('diagram')}
+            onOpenPaperMatch={() => openMatchTab('paper')}
             onMarkClozeSolved={(id) =>
               updateProgress((curr) => ({
                 ...curr,
@@ -427,20 +519,47 @@ export default function App() {
                   curr.bestMemoryMoves === null ? moves : Math.min(curr.bestMemoryMoves, moves),
               }))
             }
+            onMarkSequenceSolved={(id) =>
+              updateProgress((curr) => {
+                const list = curr.sequenceSolvedIds ?? [];
+                return {
+                  ...curr,
+                  sequenceSolvedIds: list.includes(id) ? list : [...list, id],
+                };
+              })
+            }
+            onMarkSorterSolved={(id) =>
+              updateProgress((curr) => {
+                const list = curr.sorterSolvedIds ?? [];
+                return {
+                  ...curr,
+                  sorterSolvedIds: list.includes(id) ? list : [...list, id],
+                };
+              })
+            }
+            onRecordFeynmanScore={(promptKey, score) =>
+              updateProgress((curr) => ({
+                ...curr,
+                feynmanScores: {
+                  ...(curr.feynmanScores ?? {}),
+                  [promptKey]: Math.max(curr.feynmanScores?.[promptKey] ?? 0, score),
+                },
+              }))
+            }
           />
         )}
       </main>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D0D0F]/95 backdrop-blur-md border-t border-[#1F1F25] safe-bottom">
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D0D0F]/95 backdrop-blur-md border-t border-[#1F1F25] safe-bottom">
         <div className="grid grid-cols-6 h-15 px-1">
           {([
             { id: 'home', label: 'Hub', Icon: Home },
             { id: 'guide', label: 'Guide', Icon: BookOpen },
+            { id: 'analysis', label: 'Analysis', Icon: BarChart3 },
             { id: 'exam', label: 'Exam', Icon: ListChecks },
             { id: 'match', label: 'Match', Icon: Link2 },
-            { id: 'flashcards', label: 'Cards', Icon: Layers },
-            { id: 'games', label: 'Games', Icon: Gamepad2 },
+            { id: 'games', label: 'Lab', Icon: Gamepad2 },
           ] as const).map(({ id, label, Icon }) => {
             const active = tab === id;
             return (
@@ -462,7 +581,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border border-[#E5C185]/45 bg-[#171613] text-xs text-[#F4F1EA] shadow-2xl">
+        <div className="no-print fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl border border-[#E5C185]/45 bg-[#171613] text-xs text-[#F4F1EA] shadow-2xl">
           {toast}
         </div>
       )}
