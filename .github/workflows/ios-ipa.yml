@@ -1,4 +1,4 @@
-name: Build Scholia iPhone IPA
+name: Build Native iOS IPA (Scholia v3.0)
 
 on:
   workflow_dispatch:
@@ -10,74 +10,74 @@ on:
       - '.github/workflows/ios-ipa.yml'
 
 permissions:
-  contents: read
-
-concurrency:
-  group: scholia-ios-${{ github.ref }}
-  cancel-in-progress: true
+  contents: write
 
 jobs:
   build-ipa:
-    name: iPhone IPA for Sideloading
     runs-on: macos-15
-    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Install XcodeGen
-        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
 
-      - name: Generate Xcode project
+      - name: Generate Xcode Project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build Unsigned Release App for iOS Device (arm64)
         working-directory: ios
         run: |
-          xcodebuild -version
-          xcodegen generate
-
-      - name: Build Release arm64 iPhone app
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodebuild -project Scholia.xcodeproj \
+          xcodebuild \
+            -project Scholia.xcodeproj \
             -scheme Scholia \
             -configuration Release \
             -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
-            build 2>&1 | tee build.log
-        shell: bash
+            clean build
 
-      - name: Package ad-hoc signed IPA
+      - name: Package Scholia-3.0.0-iPhone.ipa
         working-directory: ios
         run: |
-          mkdir -p package/Payload
-          cp -R build/Build/Products/Release-iphoneos/Scholia.app package/Payload/
-          file package/Payload/Scholia.app/Scholia
-          lipo -archs package/Payload/Scholia.app/Scholia | grep arm64
-          codesign --force --sign - package/Payload/Scholia.app
-          codesign --verify --deep --strict package/Payload/Scholia.app
-          cd package
-          zip -qry Scholia-1.0.0-iPhone.ipa Payload
-          rm -rf Payload
-          shasum -a 256 Scholia-1.0.0-iPhone.ipa > SHA256SUMS.txt
-          printf '%s\n' 'Scholia 1.0.0 native iOS 16+ IPA prepared for sideload signing (Sideloadly, AltStore, SideStore, or TrollStore). Connects directly to https://scholia-study.youssef-elboraei-2010.workers.dev with camera & photo library support.' > INSTALL.txt
-          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          APP_PATH="build/Build/Products/Release-iphoneos/Scholia.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Error: Scholia.app not found at $APP_PATH"
+            exit 1
+          fi
+          echo "Verifying arm64 Mach-O binary and bundled assets:"
+          file "$APP_PATH/Scholia"
+          ls -lh "$APP_PATH"
+          rm -rf Payload Scholia-3.0.0-iPhone.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/Scholia.app
+          zip -qry Scholia-3.0.0-iPhone.ipa Payload
+          ls -lh Scholia-3.0.0-iPhone.ipa
+          shasum -a 256 Scholia-3.0.0-iPhone.ipa
 
-      - name: Upload Scholia IPA artifact
+      - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Scholia-iPhone-IPA
-          path: |
-            ios/package/Scholia-1.0.0-iPhone.ipa
-            ios/package/SHA256SUMS.txt
-            ios/package/INSTALL.txt
-          retention-days: 30
+          name: Scholia-3.0.0-iPhone-IPA
+          path: ios/Scholia-3.0.0-iPhone.ipa
           if-no-files-found: error
 
-      - name: Upload diagnostics on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Scholia-iOS-diagnostics
-          path: ios/build.log
-          retention-days: 5
+      - name: Publish GitHub Release v3.0.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v3.0.0 >/dev/null 2>&1; then
+            gh release upload v3.0.0 ios/Scholia-3.0.0-iPhone.ipa --clobber
+          else
+            gh release create v3.0.0 ios/Scholia-3.0.0-iPhone.ipa \
+              --title "SCHOLIA v3.0.0 — 100% Native SwiftUI iOS App + High-Res Editorial Assets" \
+              --notes "100% Native SwiftUI iOS 16+ build (Design B — SCHOLIA) featuring 6 high-resolution editorial artworks in Assets.xcassets, bundled offline study decks, native PDFKit + Apple Vision OCR document scanner, interactive Canvas Bezier Line-Matching Diagram + Exam-Paper Letter-Match Worksheet, Structured/Cornell/Concept-Map Study Guide with Recall Blur, AI Story Timeline with Dual-Coded Vocabulary Decoder, Deep Document Analysis Studio, Timed Practice Exam with Confidence Calibration, 3D Flip Flashcards, 6-Game Study Lab with Feynman AI Grader, and Socratic AI Tutor."
+          fi

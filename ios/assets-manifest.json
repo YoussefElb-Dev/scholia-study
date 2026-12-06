@@ -1,0 +1,32 @@
+[
+  {
+    "prompt": "Quiet-luxury dark academic editorial hero banner artwork on a deep matte carbon black background (#0B0B0C), featuring an abstract glowing champagne-gold (#E5C185) astrolabe and delicate geometric Bezier constellation lines connecting luminous ivory nodes, subtle smoked obsidian glass depth, ultra-refined minimalist Apple Design Award aesthetic, crisp high-resolution studio illustration, no text, no watermarks",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\hero-atelier.png",
+    "aspect_ratio": "16:9"
+  },
+  {
+    "prompt": "Minimalist dark academic artwork of a glowing champagne-gold (#E5C185) and emerald (#6CD4A0) double-helix DNA strand intertwining with cellular mitochondrial cristae energy waves on a pure matte carbon black canvas (#0B0B0C), fine architectural gold hairlines, quiet-luxury scientific editorial illustration, high contrast, no text",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\deck-biology.png",
+    "aspect_ratio": "16:9"
+  },
+  {
+    "prompt": "Minimalist dark academic artwork of precision macroeconomic equilibrium curves, glowing champagne-gold (#E5C185) liquidity waves, and architectural geometric columns on a deep matte carbon black background (#0B0B0C), refined financial journal aesthetic, crisp studio lighting, no text",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\deck-economics.png",
+    "aspect_ratio": "16:9"
+  },
+  {
+    "prompt": "Minimalist dark academic artwork of a glowing neural synapse network with warm champagne-gold (#E5C185) axon pathways and luminous ivory dendritic nodes pulsing across a deep obsidian-black void (#0B0B0C), subtle depth of field, high-resolution scientific illustration, no text",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\deck-neuroscience.png",
+    "aspect_ratio": "16:9"
+  },
+  {
+    "prompt": "Minimalist dark academic artwork of a classical hourglass and an unrolling celestial timeline scroll rendered in fine champagne-gold (#E5C185) filigree and warm ivory light trails on a deep matte carbon black background (#0B0B0C), quiet-luxury editorial illustration, no text",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\story-chronicle.png",
+    "aspect_ratio": "16:9"
+  },
+  {
+    "prompt": "Minimalist 3D sculpted champagne-gold (#E5C185) and brushed obsidian academic laurels emblem with a glowing geometric polyhedron core on a deep carbon-black background (#0B0B0C), Apple Fitness+ medal aesthetic, crisp studio rim lighting, square composition, no text",
+    "output": "C:\\Users\\youss\\OneDrive\\Documents\\Question Practice Maker\\ios\\RawAssets\\mastery-crest.png",
+    "aspect_ratio": "1:1"
+  }
+]
