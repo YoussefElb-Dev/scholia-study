@@ -1,1 +1,3 @@
-Scholia 1.0.0 native iOS 16+ IPA prepared for sideload signing (Sideloadly, AltStore, SideStore, or TrollStore). Connects directly to https://scholia-study.youssef-elboraei-2010.workers.dev with camera & photo library support.
+Scholia Mobile Apps (connects live to https://scholia-study.youssef-elboraei-2010.workers.dev):
+- Android (Scholia-2.1.0-Android.apk): Signed release APK for Android 7.0+ (API 24+). Transfer to phone or download from GitHub Releases and tap to install (enable "Install unknown apps" if prompted).
+- iPhone (Scholia-1.0.0-iPhone.ipa): Native iOS 16+ arm64 IPA prepared for sideload signing (Sideloadly, AltStore, SideStore, or TrollStore).

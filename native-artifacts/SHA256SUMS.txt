@@ -1,1 +1,2 @@
+bfeffcdbaf04b684b5b0f3fdbe2ea52f5c805db539fa98f77848a306c9b745a4  Scholia-2.1.0-Android.apk
 0c3333e846e59a0eb04615638a342f734f2351bf4aef636305acc5e5141168ae  Scholia-1.0.0-iPhone.ipa
