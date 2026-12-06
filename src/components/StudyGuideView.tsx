@@ -25,6 +25,7 @@ interface StudyGuideViewProps {
   onJumpToExam: () => void;
   onJumpToMatch: (mode?: 'diagram' | 'paper') => void;
   onJumpToAnalysis: () => void;
+  onJumpToTimeline: () => void;
 }
 
 type GuideMode = 'structured' | 'cornell' | 'conceptmap';
@@ -38,6 +39,7 @@ export function StudyGuideView({
   onJumpToExam,
   onJumpToMatch,
   onJumpToAnalysis,
+  onJumpToTimeline,
 }: StudyGuideViewProps) {
   const [viewMode, setViewMode] = useState<GuideMode>('structured');
   const [blurRecall, setBlurRecall] = useState(false);
@@ -183,10 +185,18 @@ export function StudyGuideView({
           </button>
           <button
             type="button"
-            onClick={onJumpToAnalysis}
+            onClick={onJumpToTimeline}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#2C2922] bg-[#171614] text-xs font-medium text-[#E5C185] hover:bg-[#1F1D18] transition-colors cursor-pointer"
           >
-            <BarChart3 className="w-3.5 h-3.5" />
+            <BookOpen className="w-3.5 h-3.5" />
+            Story Timeline
+          </button>
+          <button
+            type="button"
+            onClick={onJumpToAnalysis}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#2A2A31] bg-[#161619] text-xs font-medium text-[#D8D3C8] hover:border-[#E5C185]/50 transition-colors cursor-pointer"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-[#E5C185]" />
             Deep Document Analysis
           </button>
         </div>

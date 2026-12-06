@@ -10,6 +10,8 @@ import type {
   LineMatchRound,
   McqQuestion,
   SequenceChallenge,
+  StoryTimeline,
+  StoryTimelineStyle,
   StudyDeck,
 } from '../types/study';
 import { PRODUCTION_API_ORIGIN } from './storage';
@@ -244,6 +246,34 @@ export async function gradeFeynmanApi(
     throw new Error(json.error || `Feynman grading failed (HTTP ${resp.status}).`);
   }
   return json.feedback;
+}
+
+export async function generateStoryTimelineApi(
+  config: AiConfig,
+  payload: {
+    deckTitle: string;
+    sourceText: string;
+    vocabTerms: string[];
+    style: StoryTimelineStyle;
+    customTheme?: string;
+  }
+): Promise<{ timeline: StoryTimeline; providerUsed?: string }> {
+  const base = resolveWorkerApiBase(config);
+  const resp = await fetch(`${base}/api/generate-story-timeline`, {
+    method: 'POST',
+    headers: buildHeaders(config),
+    body: JSON.stringify(payload),
+  });
+  const json = (await resp.json().catch(() => ({}))) as {
+    ok?: boolean;
+    timeline?: StoryTimeline;
+    providerUsed?: string;
+    error?: string;
+  };
+  if (!resp.ok || !json.timeline) {
+    throw new Error(json.error || `Story timeline generation failed (HTTP ${resp.status}).`);
+  }
+  return { timeline: json.timeline, providerUsed: json.providerUsed };
 }
 
 export async function askTutorApi(

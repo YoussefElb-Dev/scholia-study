@@ -1,14 +1,17 @@
-export type StudyTab = 'home' | 'guide' | 'analysis' | 'exam' | 'match' | 'flashcards' | 'games';
+export type StudyTab = 'home' | 'guide' | 'timeline' | 'analysis' | 'exam' | 'match' | 'flashcards' | 'games';
 
 export type GameKind =
   | 'match'
   | 'paper'
+  | 'timeline'
   | 'cloze'
   | 'truefalse'
   | 'memory'
   | 'sequence'
   | 'sorter'
   | 'feynman';
+
+export type StoryTimelineStyle = 'analogy' | 'journey' | 'narrative' | 'historical';
 
 export interface AttachedSourceMeta {
   id: string;
@@ -175,6 +178,39 @@ export interface DocumentAnalysis {
   feynmanPrompts: string[];
 }
 
+export interface StoryTimelineVocabSpotlight {
+  term: string;
+  definition: string;
+  storyRole: string;
+}
+
+export interface StoryTimelineCheckpoint {
+  question: string;
+  options: [string, string, string];
+  correctIndex: number;
+  feedback: string;
+}
+
+export interface StoryTimelineBeat {
+  id: string;
+  stepNumber: number;
+  timeLabel: string;
+  title: string;
+  setting: string;
+  narrative: string;
+  vocabSpotlights: StoryTimelineVocabSpotlight[];
+  takeaway: string;
+  checkpoint?: StoryTimelineCheckpoint;
+}
+
+export interface StoryTimeline {
+  title: string;
+  premise: string;
+  style: StoryTimelineStyle;
+  customTheme?: string;
+  beats: StoryTimelineBeat[];
+}
+
 export interface FeynmanFeedback {
   score: number;
   verdict: string;
@@ -206,6 +242,7 @@ export interface StudyDeck {
   sequenceChallenges?: SequenceChallenge[];
   sortChallenges?: CategorySortChallenge[];
   analysis?: DocumentAnalysis;
+  storyTimeline?: StoryTimeline;
 }
 
 export interface DeckProgress {
@@ -215,6 +252,7 @@ export interface DeckProgress {
   mcqConfidence?: Record<string, 'guess' | 'unsure' | 'confident'>;
   completedMatchRounds: string[];
   completedPaperRounds?: string[];
+  completedTimelineBeats?: string[];
   flashcardRatings: Record<string, 'again' | 'good' | 'mastered'>;
   bestBlitzScore: number;
   bestMemoryMoves: number | null;

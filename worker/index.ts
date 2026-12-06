@@ -50,6 +50,14 @@ interface GradeFeynmanRequest {
   sourceText: string;
 }
 
+interface StoryTimelineRequest {
+  deckTitle: string;
+  sourceText: string;
+  vocabTerms?: string[];
+  style?: 'analogy' | 'journey' | 'narrative' | 'historical';
+  customTheme?: string;
+}
+
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -446,6 +454,100 @@ const FEYNMAN_GRADER_PROMPT = `You are SCHOLIA Feynman Coach. Grade the student'
   "idealSummary": "A crisp 2-3 sentence model plain-English explanation."
 }`;
 
+const STORY_TIMELINE_PROMPT = `You are SCHOLIA Storyteller & Vocab Architect. Transform the academic lesson into a vivid, memorable, interactive multi-act STORY TIMELINE so students intuitively master the vocabulary words in context. Return ONLY a single valid JSON object (no markdown fences):
+{
+  "title": "Evocative 4-8 word story title",
+  "premise": "1-2 sentence hook framing the whole story timeline and how it maps to the lesson.",
+  "beats": [
+    {
+      "id": "beat-1",
+      "stepNumber": 1,
+      "timeLabel": "Act I · Stage Name",
+      "title": "Memorable chapter title",
+      "setting": "1 short line setting the scene",
+      "narrative": "2-4 vivid storytelling sentences that weave the EXACT vocabulary terms naturally into the plot so the reader feels what each term does.",
+      "vocabSpotlights": [
+        {
+          "term": "Exact vocab word used verbatim in narrative",
+          "definition": "Concise accurate academic definition (8-18 words)",
+          "storyRole": "1 vivid sentence explaining what role this term plays in the story/analogy"
+        }
+      ],
+      "takeaway": "1 crisp exam takeaway linking the story beat back to the lesson.",
+      "checkpoint": {
+        "question": "Quick 1-sentence story-context vocab question",
+        "options": ["Choice 1", "Choice 2", "Choice 3"],
+        "correctIndex": 0,
+        "feedback": "1 short reinforcing explanation."
+      }
+    }
+  ]
+}
+Rules: Create 4-5 chronological beats covering all major vocabulary terms. Every vocabSpotlights.term MUST appear verbatim inside that beat's narrative so the UI can highlight it interactively! Keep narratives engaging, accurate, and free of emojis. Valid JSON only.`;
+
+function normalizeStoryTimeline(
+  raw: Record<string, unknown>,
+  style: 'analogy' | 'journey' | 'narrative' | 'historical' = 'journey',
+  customTheme?: string
+) {
+  const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+  const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+
+  const beats = arr<Record<string, unknown>>(raw.beats)
+    .map((b, idx) => {
+      const vocabSpotlights = arr<Record<string, unknown>>(b.vocabSpotlights)
+        .map((vs) => ({
+          term: str(vs.term),
+          definition: str(vs.definition),
+          storyRole: str(vs.storyRole, 'Plays a pivotal role in this chapter of the lesson.'),
+        }))
+        .filter((vs) => vs.term && vs.definition)
+        .slice(0, 4);
+
+      const rawCp = b.checkpoint && typeof b.checkpoint === 'object' ? (b.checkpoint as Record<string, unknown>) : null;
+      let checkpoint: {
+        question: string;
+        options: [string, string, string];
+        correctIndex: number;
+        feedback: string;
+      } | undefined;
+      if (rawCp && str(rawCp.question)) {
+        const opts = arr<string>(rawCp.options).map((o) => str(o)).filter(Boolean);
+        while (opts.length < 3) opts.push(`Option ${opts.length + 1}`);
+        checkpoint = {
+          question: str(rawCp.question),
+          options: [opts[0], opts[1], opts[2]],
+          correctIndex: Math.max(0, Math.min(2, Math.round(Number(rawCp.correctIndex) || 0))),
+          feedback: str(rawCp.feedback, 'Great connection between the story and the concept.'),
+        };
+      }
+
+      return {
+        id: str(b.id, `beat-${idx + 1}`),
+        stepNumber: idx + 1,
+        timeLabel: str(b.timeLabel, `Chapter ${idx + 1}`),
+        title: str(b.title, `Stage ${idx + 1}`),
+        setting: str(b.setting, 'Key milestone in the lesson'),
+        narrative: str(b.narrative),
+        vocabSpotlights,
+        takeaway: str(b.takeaway, 'Review the highlighted vocabulary above to lock in this stage.'),
+        ...(checkpoint ? { checkpoint } : {}),
+      };
+    })
+    .filter((b) => b.narrative)
+    .slice(0, 6);
+
+  if (beats.length === 0) return undefined;
+
+  return {
+    title: str(raw.title, 'Interactive Vocabulary Story Timeline'),
+    premise: str(raw.premise, 'Follow this narrative timeline to connect every vocabulary term to a vivid story role.'),
+    style,
+    ...(customTheme?.trim() ? { customTheme: customTheme.trim() } : {}),
+    beats,
+  };
+}
+
 function normalizeAnalysisAndExtras(raw: Record<string, unknown>) {
   const str = (v: unknown, fallback = '') => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
   const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
@@ -556,6 +658,7 @@ function normalizeAnalysisAndExtras(raw: Record<string, unknown>) {
 function normalizeDeck(
   raw: Record<string, unknown>,
   extraRaw: Record<string, unknown> | null,
+  storyRaw: Record<string, unknown> | null,
   req: GenerateStudyRequest,
   providerUsed: string
 ) {
@@ -709,6 +812,7 @@ function normalizeDeck(
     sequenceChallenges: extras?.sequenceChallenges ?? [],
     sortChallenges: extras?.sortChallenges ?? [],
     analysis: extras?.analysis,
+    storyTimeline: storyRaw ? normalizeStoryTimeline(storyRaw, 'journey') : undefined,
   };
 }
 
@@ -785,14 +889,21 @@ export default {
           throw lastErr;
         };
 
-        const [coreRes, gamesRes, analysisRes] = await Promise.all([
+        const [coreRes, gamesRes, analysisRes, storyRes] = await Promise.all([
           runJsonPart(CORE_GUIDE_EXAM_PROMPT, 2000),
           runJsonPart(INTERACTIVE_GAMES_PROMPT, 2000),
           runJsonPart(DEEP_ANALYSIS_AND_STRATEGIES_PROMPT, 2100).catch(() => null),
+          runJsonPart(STORY_TIMELINE_PROMPT, 2100).catch(() => null),
         ]);
 
         const merged = { ...coreRes.data, ...gamesRes.data };
-        const deck = normalizeDeck(merged, analysisRes?.data ?? null, body, coreRes.providerLabel);
+        const deck = normalizeDeck(
+          merged,
+          analysisRes?.data ?? null,
+          storyRes?.data ?? null,
+          body,
+          coreRes.providerLabel
+        );
         return jsonResponse({ ok: true, deck });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to generate study set.';
@@ -814,6 +925,61 @@ export default {
         return jsonResponse({ ok: true, providerUsed: providerLabel, ...normalized });
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Document analysis failed.';
+        return jsonResponse({ error: message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/generate-story-timeline' && request.method === 'POST') {
+      try {
+        const body = (await request.json()) as StoryTimelineRequest;
+        const style = body.style ?? 'analogy';
+        const styleDirectives: Record<string, string> = {
+          analogy:
+            'Style: VIVID REAL-WORLD ANALOGY. Turn the lesson into an unforgettable real-world metaphor (e.g., a city, kitchen, orchestra, or heist) where every vocabulary word acts as a tangible character or tool.',
+          journey:
+            'Style: STEP-BY-STEP JOURNEY. Follow a single protagonist, molecule, signal, or dollar chronologically through every stage of the lesson from start to finish.',
+          narrative:
+            'Style: CINEMA NARRATIVE. Write a dramatic multi-act story with rising stakes, turning points, and resolution that weaves each vocabulary word organically into the plot.',
+          historical:
+            'Style: CHRONOLOGICAL CHRONICLE / CASE STUDY. Frame the lesson as a gripping real-world timeline of cause-and-effect events, discoveries, or case milestones.',
+        };
+        const themeLine = body.customTheme?.trim()
+          ? `CUSTOM STORY THEME REQUESTED BY STUDENT: "${body.customTheme.trim()}" — set the entire story timeline inside this world while keeping every academic definition 100% accurate!`
+          : '';
+        const vocabLine = body.vocabTerms?.length
+          ? `KEY VOCABULARY WORDS TO WEAVE INTO THE STORY: ${body.vocabTerms.slice(0, 14).join(', ')}`
+          : '';
+
+        const prompt = [
+          `Lesson Title: ${body.deckTitle}`,
+          styleDirectives[style] ?? styleDirectives.analogy,
+          themeLine,
+          vocabLine,
+          `SOURCE MATERIAL:\n${(body.sourceText ?? '').slice(0, 20000)}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        let lastErr: unknown;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const { text, providerLabel } = await runModel(request, env, {
+              systemPrompt: STORY_TIMELINE_PROMPT,
+              userPrompt: prompt,
+              expectJson: true,
+              maxTokens: 2200,
+            });
+            const parsed = extractJsonObject(text);
+            const timeline = normalizeStoryTimeline(parsed, style, body.customTheme);
+            if (!timeline) throw new Error('Could not parse story timeline beats.');
+            return jsonResponse({ ok: true, providerUsed: providerLabel, timeline });
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        throw lastErr;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Story timeline generation failed.';
         return jsonResponse({ error: message }, 500);
       }
     }

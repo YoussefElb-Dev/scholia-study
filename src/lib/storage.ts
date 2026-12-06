@@ -1,8 +1,8 @@
 import type { AiConfig, DeckProgress, StudyDeck } from '../types/study';
 import { SAMPLE_DECKS } from '../data/sampleDecks';
 
-const DECKS_KEY = 'scholia_decks_v2';
-const LEGACY_DECKS_KEY = 'scholia_decks_v1';
+const DECKS_KEY = 'scholia_decks_v3';
+const LEGACY_DECKS_KEYS = ['scholia_decks_v2', 'scholia_decks_v1'];
 const PROGRESS_KEY = 'scholia_progress_v1';
 const AI_CONFIG_KEY = 'scholia_ai_config_v1';
 
@@ -16,6 +16,7 @@ export function defaultProgress(): DeckProgress {
     mcqConfidence: {},
     completedMatchRounds: [],
     completedPaperRounds: [],
+    completedTimelineBeats: [],
     flashcardRatings: {},
     bestBlitzScore: 0,
     bestMemoryMoves: null,
@@ -39,6 +40,7 @@ export function hydrateProgress(raw?: Partial<DeckProgress>): DeckProgress {
     mcqConfidence: raw.mcqConfidence ?? {},
     completedMatchRounds: raw.completedMatchRounds ?? [],
     completedPaperRounds: raw.completedPaperRounds ?? [],
+    completedTimelineBeats: raw.completedTimelineBeats ?? [],
     flashcardRatings: raw.flashcardRatings ?? {},
     clozeSolvedIds: raw.clozeSolvedIds ?? [],
     sequenceSolvedIds: raw.sequenceSolvedIds ?? [],
@@ -55,14 +57,16 @@ export function loadDecks(): StudyDeck[] {
       const parsed = JSON.parse(raw) as StudyDeck[];
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
-    const legacyRaw = localStorage.getItem(LEGACY_DECKS_KEY);
-    if (legacyRaw) {
-      const legacy = JSON.parse(legacyRaw) as StudyDeck[];
-      if (Array.isArray(legacy) && legacy.length > 0) {
-        const customOnly = legacy.filter(
-          (d) => !SAMPLE_DECKS.some((s) => s.id === d.id)
-        );
-        return [...customOnly, ...SAMPLE_DECKS];
+    for (const legacyKey of LEGACY_DECKS_KEYS) {
+      const legacyRaw = localStorage.getItem(legacyKey);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw) as StudyDeck[];
+        if (Array.isArray(legacy) && legacy.length > 0) {
+          const customOnly = legacy.filter(
+            (d) => !SAMPLE_DECKS.some((s) => s.id === d.id)
+          );
+          return [...customOnly, ...SAMPLE_DECKS];
+        }
       }
     }
     return SAMPLE_DECKS;

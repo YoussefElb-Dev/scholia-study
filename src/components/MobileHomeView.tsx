@@ -152,6 +152,25 @@ export function MobileHomeView({
             Active: <span className="text-[#F4F1EA] font-medium">{activeDeck.title}</span>
           </span>
         </div>
+        <button
+          type="button"
+          onClick={() => onNavigateTab('timeline')}
+          className="mb-3 w-full rounded-2xl border border-[#342F24] bg-gradient-to-r from-[#191713] to-[#131316] px-4 py-3.5 flex items-center justify-between hover:border-[#E5C185] transition-all cursor-pointer"
+        >
+          <div className="flex items-center gap-3 text-left">
+            <div className="w-9 h-9 rounded-xl border border-[#E5C185]/35 bg-[#1D1A13] flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4 text-[#E5C185]" />
+            </div>
+            <div>
+              <div className="text-sm font-medium text-[#F4F1EA]">AI Story Timeline</div>
+              <div className="text-[11px] text-[#9B978E]">
+                Learn vocab inside an interactive chronological story
+              </div>
+            </div>
+          </div>
+          <span className="font-mono-label text-[11px] text-[#E5C185] shrink-0">Story</span>
+        </button>
+
         <div className="grid grid-cols-2 gap-3">
           <button
             type="button"

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
-  BarChart3,
   BookOpen,
   ChevronDown,
+  Compass,
   FileText,
   Gamepad2,
   Home,
@@ -13,7 +13,13 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { AiConfig, DeckProgress, StudyDeck, StudyTab } from './types/study';
+import type {
+  AiConfig,
+  DeckProgress,
+  StoryTimelineStyle,
+  StudyDeck,
+  StudyTab,
+} from './types/study';
 import {
   defaultProgress,
   loadAiConfig,
@@ -23,9 +29,10 @@ import {
   saveDecks,
   saveProgressMap,
 } from './lib/storage';
-import { analyzeDocumentApi, generateMoreApi } from './lib/api';
+import { analyzeDocumentApi, generateMoreApi, generateStoryTimelineApi } from './lib/api';
 import { PracticeExamView } from './components/PracticeExamView';
 import { StudyGuideView } from './components/StudyGuideView';
+import { StoryTimelineView } from './components/StoryTimelineView';
 import { DocumentAnalysisView } from './components/DocumentAnalysisView';
 import { LineMatchView } from './components/LineMatchView';
 import { FlashcardsView } from './components/FlashcardsView';
@@ -37,6 +44,7 @@ import { TutorDrawer } from './components/TutorDrawer';
 
 const DESKTOP_TABS: Array<{ id: Exclude<StudyTab, 'home'>; label: string }> = [
   { id: 'guide', label: 'Study Guide' },
+  { id: 'timeline', label: 'Story Timeline' },
   { id: 'analysis', label: 'Analysis' },
   { id: 'exam', label: 'Practice Exam' },
   { id: 'match', label: 'Matching' },
@@ -64,6 +72,7 @@ export default function App() {
   const [tutorSeedPrompt, setTutorSeedPrompt] = useState<string | null>(null);
   const [generatingMoreKind, setGeneratingMoreKind] = useState<string | null>(null);
   const [isAnalyzingDoc, setIsAnalyzingDoc] = useState(false);
+  const [isGeneratingTimeline, setIsGeneratingTimeline] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const activeDeck = decks.find((d) => d.id === activeDeckId) ?? decks[0];
@@ -158,6 +167,46 @@ export default function App() {
       showToast(err instanceof Error ? err.message : 'Could not expand deck.');
     } finally {
       setGeneratingMoreKind(null);
+    }
+  };
+
+  const handleGenerateStoryTimeline = async (
+    style: StoryTimelineStyle,
+    customTheme?: string
+  ) => {
+    setIsGeneratingTimeline(true);
+    try {
+      const vocabSet = new Set<string>();
+      activeDeck.studyGuide.forEach((s) =>
+        s.keyTerms.forEach((kt) => vocabSet.add(kt.term))
+      );
+      activeDeck.lineMatchRounds.forEach((r) =>
+        r.pairs.forEach((p) => vocabSet.add(p.term))
+      );
+      const sourceText =
+        activeDeck.sourceTextSnippet ||
+        activeDeck.studyGuide
+          .map((s) => `${s.title}: ${s.summary}\n${s.bullets.join('\n')}`)
+          .join('\n\n');
+
+      const result = await generateStoryTimelineApi(aiConfig, {
+        deckTitle: activeDeck.title,
+        sourceText,
+        vocabTerms: Array.from(vocabSet).slice(0, 14),
+        style,
+        customTheme,
+      });
+
+      setDecks((prev) =>
+        prev.map((d) =>
+          d.id === activeDeck.id ? { ...d, storyTimeline: result.timeline } : d
+        )
+      );
+      showToast(`Generated “${result.timeline.title}” story timeline.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Story timeline generation failed.');
+    } finally {
+      setIsGeneratingTimeline(false);
     }
   };
 
@@ -434,6 +483,29 @@ export default function App() {
             onJumpToExam={() => setTab('exam')}
             onJumpToMatch={(mode) => openMatchTab(mode ?? 'diagram')}
             onJumpToAnalysis={() => setTab('analysis')}
+            onJumpToTimeline={() => setTab('timeline')}
+          />
+        )}
+
+        {tab === 'timeline' && (
+          <StoryTimelineView
+            deck={activeDeck}
+            progress={activeProgress}
+            isGenerating={isGeneratingTimeline}
+            onGenerateTimeline={handleGenerateStoryTimeline}
+            onCompleteBeat={(beatId) =>
+              updateProgress((curr) => {
+                const list = curr.completedTimelineBeats ?? [];
+                return {
+                  ...curr,
+                  completedTimelineBeats: list.includes(beatId) ? list : [...list, beatId],
+                };
+              })
+            }
+            onAskTutorAbout={(prompt) => {
+              setTutorSeedPrompt(prompt);
+              setTutorOpen(true);
+            }}
           />
         )}
 
@@ -498,6 +570,7 @@ export default function App() {
             aiConfig={aiConfig}
             onOpenLineMatch={() => openMatchTab('diagram')}
             onOpenPaperMatch={() => openMatchTab('paper')}
+            onOpenStoryTimeline={() => setTab('timeline')}
             onMarkClozeSolved={(id) =>
               updateProgress((curr) => ({
                 ...curr,
@@ -556,7 +629,7 @@ export default function App() {
           {([
             { id: 'home', label: 'Hub', Icon: Home },
             { id: 'guide', label: 'Guide', Icon: BookOpen },
-            { id: 'analysis', label: 'Analysis', Icon: BarChart3 },
+            { id: 'timeline', label: 'Story', Icon: Compass },
             { id: 'exam', label: 'Exam', Icon: ListChecks },
             { id: 'match', label: 'Match', Icon: Link2 },
             { id: 'games', label: 'Lab', Icon: Gamepad2 },

@@ -29,6 +29,7 @@ interface GamesHubViewProps {
   aiConfig: AiConfig;
   onOpenLineMatch: () => void;
   onOpenPaperMatch: () => void;
+  onOpenStoryTimeline: () => void;
   onMarkClozeSolved: (id: string) => void;
   onRecordBlitzScore: (score: number) => void;
   onRecordMemoryMoves: (moves: number) => void;
@@ -37,7 +38,7 @@ interface GamesHubViewProps {
   onRecordFeynmanScore: (promptKey: string, score: number) => void;
 }
 
-type InlineGame = Exclude<GameKind, 'match' | 'paper'>;
+type InlineGame = Exclude<GameKind, 'match' | 'paper' | 'timeline'>;
 
 export function GamesHubView({
   deck,
@@ -45,6 +46,7 @@ export function GamesHubView({
   aiConfig,
   onOpenLineMatch,
   onOpenPaperMatch,
+  onOpenStoryTimeline,
   onMarkClozeSolved,
   onRecordBlitzScore,
   onRecordMemoryMoves,
@@ -65,6 +67,30 @@ export function GamesHubView({
     <div className="space-y-6">
       {/* Built-in Pomodoro Focus Sprint Bar */}
       <PomodoroBar />
+
+      {/* Featured AI Story Timeline Banner */}
+      <button
+        type="button"
+        onClick={onOpenStoryTimeline}
+        className="w-full text-left rounded-2xl border border-[#342F24] bg-gradient-to-r from-[#181612] via-[#141312] to-[#111113] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[#E5C185] transition-all cursor-pointer"
+      >
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-10 h-10 rounded-xl border border-[#E5C185]/35 bg-[#1D1A13] flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-[#E5C185]" />
+          </div>
+          <div>
+            <div className="text-sm font-semibold text-[#F4F1EA]">
+              AI Interactive Story Timeline
+            </div>
+            <p className="text-xs text-[#9B978E] mt-0.5">
+              Turn this lesson into an interactive multi-act story or analogy timeline with clickable vocab spotlights &amp; checkpoints.
+            </p>
+          </div>
+        </div>
+        <span className="font-mono-label text-xs px-3.5 py-2 rounded-lg bg-[#E5C185] text-[#0B0B0C] font-semibold shrink-0 self-start sm:self-center">
+          Open Story Mode
+        </span>
+      </button>
 
       {/* 8 Interactive Method Selector Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

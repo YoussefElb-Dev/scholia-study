@@ -496,6 +496,149 @@ export const SAMPLE_DECKS: StudyDeck[] = [
         'Explain why skeletal muscles use lactic acid fermentation during an all-out sprint even though fermentation makes no ATP of its own.',
       ],
     },
+    storyTimeline: {
+      title: 'The Midnight Power Grid of Metropolis Cell',
+      premise:
+        'Follow one glucose shipment and one master blueprint crew through a single night shift inside a living eukaryotic cell—where every vocabulary term plays a decisive role on the factory floor.',
+      style: 'journey',
+      beats: [
+        {
+          id: 'beat-bio-1',
+          stepNumber: 1,
+          timeLabel: 'Act I · Cytosol Gate',
+          title: 'Breaking the Six-Carbon Crate',
+          setting: 'The bustling outer factory floor (Cytosol), no oxygen required.',
+          narrative:
+            'At midnight, a six-carbon glucose crate rolls into the cytosol. Before the crew can profit, they pay a 2-ATP entry fee, and the floor foreman Phosphofructokinase checks the cell’s energy gauges—if ATP is already piled high, Phosphofructokinase hits the brakes. When power is needed, Glycolysis splits the crate cleanly into two pyruvate parcels, handing out 2 net ATP via Substrate-Level Phosphorylation.',
+          vocabSpotlights: [
+            {
+              term: 'Glycolysis',
+              definition: 'Cytosolic 10-step pathway splitting glucose into two pyruvate molecules, netting 2 ATP and 2 NADH.',
+              storyRole: 'The opening assembly line that works even if the oxygen supply goes down.',
+            },
+            {
+              term: 'Phosphofructokinase',
+              definition: 'Primary allosteric pacemaker enzyme of glycolysis, inhibited by high ATP and citrate.',
+              storyRole: 'The shrewd factory foreman who throttles fuel intake whenever the batteries are already full.',
+            },
+            {
+              term: 'Substrate-Level Phosphorylation',
+              definition: 'Direct enzymatic transfer of a phosphate group from a substrate molecule onto ADP to make ATP.',
+              storyRole: 'Cash-in-hand payouts earned right on the assembly line without waiting for the main power turbine.',
+            },
+          ],
+          takeaway: 'Glycolysis is anaerobic, occurs in the cytosol, and is pace-regulated by PFK.',
+          checkpoint: {
+            question: 'In our factory story, why does Foreman Phosphofructokinase slow the line down when ATP is abundant?',
+            options: [
+              'Allosteric negative feedback prevents wasting glucose when energy is plentiful',
+              'Oxygen runs out inside the cytosol',
+              'Pyruvate cannot dissolve in water',
+            ],
+            correctIndex: 0,
+            feedback: 'Spot on—high ATP binds PFK allosterically to conserve glucose reserves.',
+          },
+        },
+        {
+          id: 'beat-bio-2',
+          stepNumber: 2,
+          timeLabel: 'Act II · Inner Membrane Dam',
+          title: 'Charging the Proton Reservoir',
+          setting: 'Deep inside the folded mitochondrial Cristae.',
+          narrative:
+            'Next, electron-loaded couriers (NADH and FADH2) sprint into the folded corridors of the Cristae. As they pass electrons down a cascade toward oxygen waiting at the exit, Complexes I, III, and IV pump H+ protons behind the inner membrane wall like water stacked behind a hydroelectric dam. Suddenly, the floodgates open through ATP synthase—and Chemiosmosis spins the rotor to mint ~26–28 ATP.',
+          vocabSpotlights: [
+            {
+              term: 'Cristae',
+              definition: 'Deep inward folds of the inner mitochondrial membrane that expand surface area for electron transport.',
+              storyRole: 'The tightly packed industrial corridors holding thousands of extra power turbines.',
+            },
+            {
+              term: 'Chemiosmosis',
+              definition: 'Coupling of an electrochemical proton gradient across a membrane to drive ATP synthesis.',
+              storyRole: 'The hydroelectric dam effect: pent-up protons rushing downhill spin ATP synthase like a waterwheel.',
+            },
+          ],
+          takeaway: 'Electron transport builds the proton-motive force across cristae; chemiosmosis turns it into ATP.',
+          checkpoint: {
+            question: 'What happens to the hydroelectric dam (Chemiosmosis) if a chemical uncoupler punches holes in the membrane?',
+            options: [
+              'ATP synthase spins twice as fast',
+              'Protons leak around the turbine, collapsing ATP synthesis into heat',
+              'Glycolysis moves into the nucleus',
+            ],
+            correctIndex: 1,
+            feedback: 'Exactly—without a sealed gradient across the cristae, ATP synthase loses its driving force.',
+          },
+        },
+        {
+          id: 'beat-bio-3',
+          stepNumber: 3,
+          timeLabel: 'Act III · Vault Archives',
+          title: 'Copying the Master Blueprints',
+          setting: 'Inside the Nucleus as the cell prepares to divide.',
+          narrative:
+            'Upstairs in the nuclear vault, the city must duplicate its master DNA ledger before sunrise. Helicase charges forward unzipping the double helix like a zipper pull, while Topoisomerase sprints ahead snipping and untwisting tangles before the cable snaps. Because the copying scribe can only write 5′ to 3′, the backward-facing track gets stitched in short bursts called Okazaki Fragments, later welded seamless by DNA Ligase.',
+          vocabSpotlights: [
+            {
+              term: 'Helicase',
+              definition: 'Enzyme that unwinds the parental DNA double helix at the replication fork.',
+              storyRole: 'The zipper-pull scout separating the two blueprint strands.',
+            },
+            {
+              term: 'Topoisomerase',
+              definition: 'Enzyme that cuts and rejoins DNA ahead of the fork to relieve supercoiling tension.',
+              storyRole: 'The cable technician releasing tight twists ahead of the zipper so DNA never snaps.',
+            },
+            {
+              term: 'Okazaki Fragments',
+              definition: 'Short, discontinuously synthesized DNA segments built on the lagging strand.',
+              storyRole: 'Short stitched patches laid backward along the antiparallel lane.',
+            },
+          ],
+          takeaway: 'Antiparallel strands plus strict 5′→3′ synthesis make lagging-strand Okazaki fragments unavoidable.',
+          checkpoint: {
+            question: 'Which crew member prevents the DNA helix from over-twisting ahead of Helicase?',
+            options: ['DNA Ligase', 'Topoisomerase', 'Spliceosome'],
+            correctIndex: 1,
+            feedback: 'Correct—Topoisomerase relieves torsional strain ahead of the advancing fork.',
+          },
+        },
+        {
+          id: 'beat-bio-4',
+          stepNumber: 4,
+          timeLabel: 'Act IV · Editing Room',
+          title: 'Director’s Cut Before Broadcast',
+          setting: 'Nuclear editing suite just prior to mRNA export.',
+          narrative:
+            'Before a fresh RNA transcript leaves the vault for the ribosomes, it enters the Spliceosome editing room. Editors snip out noncoding introns and splice coding exons together. Through Alternative Splicing, one script can be edited into multiple distinct cuts—so a single gene can direct several specialized proteins, each decoded codon-by-codon by a matching tRNA Anticodon.',
+          vocabSpotlights: [
+            {
+              term: 'Spliceosome',
+              definition: 'Ribonucleoprotein complex that excises introns and joins exons in eukaryotic pre-mRNA.',
+              storyRole: 'The film editor cutting out behind-the-scenes filler (introns) and joining the final scenes (exons).',
+            },
+            {
+              term: 'Alternative Splicing',
+              definition: 'Regulated selection of different exon combinations to produce multiple protein isoforms from one gene.',
+              storyRole: 'Releasing both a theatrical cut and a director’s cut from the exact same filmed footage.',
+            },
+            {
+              term: 'Anticodon',
+              definition: 'Three-nucleotide sequence on tRNA that pairs with a complementary mRNA codon at the ribosome.',
+              storyRole: 'The barcode scanner ensuring each amino acid snaps into the exact right slot.',
+            },
+          ],
+          takeaway: 'Exons are expressed; alternative splicing multiplies proteome diversity from one gene.',
+          checkpoint: {
+            question: 'In the film-editing analogy, what are the scenes kept in the final broadcast movie?',
+            options: ['Introns', 'Exons', 'TATA boxes'],
+            correctIndex: 1,
+            feedback: 'Yes! Exons are expressed and retained in mature mRNA, while introns are edited out.',
+          },
+        },
+      ],
+    },
   },
   {
     id: 'deck_macro_econ_sample',
@@ -721,6 +864,97 @@ export const SAMPLE_DECKS: StudyDeck[] = [
       feynmanPrompts: [
         'Explain why $1 of new government spending can raise total GDP by $4 when MPC is 0.75.',
         'Explain the difference between nominal and real interest rates using a simple savings account example.',
+      ],
+    },
+    storyTimeline: {
+      title: 'Chronicle of Boomtown: Four Seasons of a Macro Cycle',
+      premise:
+        'Watch one coastal town go from sluggish recession to overheating boom—seeing how central bank levers and fiscal ripples turn abstract vocabulary into real-world cause and effect.',
+      style: 'historical',
+      beats: [
+        {
+          id: 'beat-ec-1',
+          stepNumber: 1,
+          timeLabel: 'Season I · The Slump',
+          title: 'Opening the Liquidity Valve',
+          setting: 'Winter downturn: empty factories and cautious banks.',
+          narrative:
+            'When Boomtown slips into a winter slowdown, shops sit quiet and banks hoard cash. The Central Bank steps onto the trading floor and launches Open Market Operations—buying Treasury bonds from commercial banks in exchange for fresh reserves. As cash floods bank vaults, short-term rates drop and the Real Interest Rate (nominal borrowing cost minus expected inflation) falls low enough for builders to finance new projects.',
+          vocabSpotlights: [
+            {
+              term: 'Open Market Operations',
+              definition: 'Central bank buying or selling of government securities to expand or drain banking-system reserves.',
+              storyRole: 'The liquidity valve: buying bonds pours cash into banks; selling bonds drains it back out.',
+            },
+            {
+              term: 'Real Interest Rate',
+              definition: 'Nominal interest rate minus expected inflation (Fisher equation), measuring true borrowing cost.',
+              storyRole: 'The true sticker price of a loan after inflation eats away part of the repayment.',
+            },
+          ],
+          takeaway: 'OMO bond purchases inject reserves, lowering interest rates to revive investment.',
+          checkpoint: {
+            question: 'If nominal rates are 6% and expected inflation is 2%, what is Boomtown’s Real Interest Rate?',
+            options: ['8%', '4%', '3%'],
+            correctIndex: 1,
+            feedback: 'Correct—by the Fisher equation, r ≈ 6% − 2% = 4%.',
+          },
+        },
+        {
+          id: 'beat-ec-2',
+          stepNumber: 2,
+          timeLabel: 'Season II · The Ripple',
+          title: 'How One Dollar Circulates Four Times',
+          setting: 'Spring recovery: a new public bridge sparks town-wide spending.',
+          narrative:
+            'To speed up the recovery, the city treasury funds a $100M bridge. Construction crews immediately spend 75 cents of every new dollar at local diners and hardware stores—meaning Boomtown’s MPC is 0.75. Those diners pay bakers, who pay farmers, turning one initial injection into $400M of total activity through the multiplier 1 / (1 − MPC).',
+          vocabSpotlights: [
+            {
+              term: 'MPC',
+              definition: 'Marginal Propensity to Consume: fraction of each extra dollar of disposable income that households spend.',
+              storyRole: 'The echo strength of spending—the higher the MPC, the louder every dollar ripples through town.',
+            },
+          ],
+          takeaway: 'Higher household MPC creates a larger spending multiplier: k = 1 / (1 − MPC).',
+          checkpoint: {
+            question: 'When Boomtown residents spend 75% of extra income (MPC = 0.75), what is the spending multiplier?',
+            options: ['1.75×', '4.0×', '0.25×'],
+            correctIndex: 1,
+            feedback: 'Exact! 1 / (1 − 0.75) = 1 / 0.25 = 4.0×.',
+          },
+        },
+        {
+          id: 'beat-ec-3',
+          stepNumber: 3,
+          timeLabel: 'Season III · The Bottleneck',
+          title: 'Hitting the Capacity Ceiling',
+          setting: 'Late summer boom: every worker is hired and loanable funds tighten.',
+          narrative:
+            'By August, heavy government deficit borrowing competes with local startups for the same pool of savings, pushing interest rates upward and triggering Crowding Out of private factory expansions. Meanwhile, every skilled worker and machine is already running full-tilt along the vertical LRAS Curve—so extra money chasing the same goods now drives up prices rather than real output.',
+          vocabSpotlights: [
+            {
+              term: 'Crowding Out',
+              definition: 'Decline in private investment when deficit-financed government borrowing drives up interest rates.',
+              storyRole: 'The city hogging the credit queue, making loans too pricey for private entrepreneurs.',
+            },
+            {
+              term: 'LRAS Curve',
+              definition: 'Vertical long-run aggregate supply line fixed at potential real GDP by labor, capital, and technology.',
+              storyRole: 'The town’s hard speed limit—printing more cash cannot invent extra factories overnight.',
+            },
+          ],
+          takeaway: 'Deficit borrowing can crowd out private investment, and long-run real GDP is anchored at vertical LRAS.',
+          checkpoint: {
+            question: 'Why does the LRAS Curve stand vertical in Boomtown’s long run?',
+            options: [
+              'Potential output depends on real labor, capital, and tech—not the price level',
+              'Central banks ban all price changes',
+              'Households stop saving completely',
+            ],
+            correctIndex: 0,
+            feedback: 'Exactly—real productive capacity determines long-run output.',
+          },
+        },
       ],
     },
   },
