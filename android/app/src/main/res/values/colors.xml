@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="scholia_bg">#0B0B0C</color>
+    <color name="scholia_surface">#111113</color>
+    <color name="scholia_ivory">#F4F1EA</color>
+    <color name="scholia_gold">#E5C185</color>
+</resources>

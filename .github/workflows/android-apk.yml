@@ -1,0 +1,120 @@
+name: Build Scholia Android APK & Publish Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scholia-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Android APK & Mobile Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Generate Android launcher icons from Scholia AppIcon
+        run: |
+          SRC="ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          python3 - <<'PY'
+          import os, subprocess, sys
+          src = "ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          sizes = {
+            "mipmap-mdpi": 48,
+            "mipmap-hdpi": 72,
+            "mipmap-xhdpi": 96,
+            "mipmap-xxhdpi": 144,
+            "mipmap-xxxhdpi": 192,
+          }
+          try:
+            from PIL import Image
+          except ImportError:
+            subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "Pillow"])
+            from PIL import Image
+          im = Image.open(src).convert("RGBA")
+          for folder, sz in sizes.items():
+            out_dir = os.path.join("android", "app", "src", "main", "res", folder)
+            os.makedirs(out_dir, exist_ok=True)
+            resized = im.resize((sz, sz), Image.LANCZOS)
+            resized.save(os.path.join(out_dir, "ic_launcher.png"))
+            resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
+          print("Generated mipmap launcher icons cleanly.")
+          PY
+
+      - name: Generate signing keystore & build signed Release APK
+        working-directory: android
+        run: |
+          keytool -genkeypair -v \
+            -keystore scholia-release.jks \
+            -alias scholia \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass scholia2026 -keypass scholia2026 \
+            -dname "CN=Scholia Study, OU=Mobile, O=Scholia, L=San Francisco, S=CA, C=US"
+          export SCHOLIA_KEYSTORE_PATH="$(pwd)/scholia-release.jks"
+          export SCHOLIA_KEYSTORE_PASS="scholia2026"
+          export SCHOLIA_KEY_ALIAS="scholia"
+          export SCHOLIA_KEY_PASS="scholia2026"
+          gradle assembleRelease --no-daemon
+
+      - name: Verify APK signature & stage release files
+        run: |
+          mkdir -p release-out
+          cp android/app/build/outputs/apk/release/app-release.apk release-out/Scholia-2.1.0-Android.apk
+          cp native-artifacts/Scholia-1.0.0-iPhone.ipa release-out/Scholia-1.0.0-iPhone.ipa
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose release-out/Scholia-2.1.0-Android.apk
+          cd release-out
+          sha256sum Scholia-2.1.0-Android.apk Scholia-1.0.0-iPhone.ipa > SHA256SUMS.txt
+          cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Scholia Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Scholia-Android-APK
+          path: |
+            release-out/Scholia-2.1.0-Android.apk
+            release-out/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Publish GitHub Release v2.1.0 (APK + IPA)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="Scholia v2.1.0 Mobile Apps (Android APK + iPhone IPA) — connects live to https://scholia-study.youssef-elboraei-2010.workers.dev with AI Interactive Story Timeline, Exam-Paper Letter-Match, Cornell Notes, Document Analysis Studio, and 8-Mode Study Lab."
+          if gh release view v2.1.0 >/dev/null 2>&1; then
+            gh release upload v2.1.0 \
+              release-out/Scholia-2.1.0-Android.apk \
+              release-out/Scholia-1.0.0-iPhone.ipa \
+              release-out/SHA256SUMS.txt \
+              --clobber
+          else
+            gh release create v2.1.0 \
+              release-out/Scholia-2.1.0-Android.apk \
+              release-out/Scholia-1.0.0-iPhone.ipa \
+              release-out/SHA256SUMS.txt \
+              --title "Scholia v2.1.0 (Android APK & iPhone IPA)" \
+              --notes "$NOTES"
+          fi

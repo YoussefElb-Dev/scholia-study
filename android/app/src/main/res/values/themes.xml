@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Scholia" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/scholia_bg</item>
+        <item name="android:statusBarColor">@color/scholia_bg</item>
+        <item name="android:navigationBarColor">@color/scholia_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="colorPrimary">@color/scholia_gold</item>
+        <item name="colorAccent">@color/scholia_gold</item>
+    </style>
+</resources>
