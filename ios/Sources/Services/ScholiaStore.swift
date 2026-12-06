@@ -465,7 +465,7 @@ final class ScholiaStore: ObservableObject {
             } catch {}
         }
 
-        let fallback = "In **\(deck.title)**, examine how your question connects to **\(deck.studyGuide.first?.title ?? deck.subject)**: \(deck.executiveSummary ?? deck.sourceTextSnippet.prefix(240))."
+        let fallback = "In **\(deck.title)**, examine how your question connects to **\(deck.studyGuide.first?.title ?? deck.subject)**: \(deck.executiveSummary ?? String(deck.sourceTextSnippet.prefix(240)))."
         thread.append(TutorMessage(role: "assistant", text: fallback))
         tutorMessagesByDeck[deck.id] = thread
     }

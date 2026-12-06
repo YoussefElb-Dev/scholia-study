@@ -562,7 +562,7 @@ struct StoryTimelineNativeView: View {
     }
 
     static func buildFallbackTimeline(for deck: StudyDeck) -> StoryTimeline {
-        letchapters = deck.studyGuide.enumerated().map { idx, sec -> StoryChapter in
+        let chapters = deck.studyGuide.enumerated().map { idx, sec -> StoryChapter in
             let vocabs = sec.keyTerms.map { kt in
                 StoryVocabItem(
                     term: kt.term,
@@ -600,7 +600,7 @@ struct StoryTimelineNativeView: View {
             logline: "An interactive narrative weaving every core vocabulary term of \(deck.subject) into a sequential cause-and-effect odyssey.",
             narrativeStyle: "Analogy Chronicle",
             settingWorld: "The Atelier of \(deck.subject)",
-            chapters: letchapters,
+            chapters: chapters,
             synthesisMoral: deck.executiveSummary ?? deck.sourceTextSnippet
         )
     }
