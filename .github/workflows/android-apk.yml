@@ -35,34 +35,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Generate Android launcher icons from Scholia AppIcon
-        run: |
-          SRC="ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
-          python3 - <<'PY'
-          import os, subprocess, sys
-          src = "ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
-          sizes = {
-            "mipmap-mdpi": 48,
-            "mipmap-hdpi": 72,
-            "mipmap-xhdpi": 96,
-            "mipmap-xxhdpi": 144,
-            "mipmap-xxxhdpi": 192,
-          }
-          try:
-            from PIL import Image
-          except ImportError:
-            subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "Pillow"])
-            from PIL import Image
-          im = Image.open(src).convert("RGBA")
-          for folder, sz in sizes.items():
-            out_dir = os.path.join("android", "app", "src", "main", "res", folder)
-            os.makedirs(out_dir, exist_ok=True)
-            resized = im.resize((sz, sz), Image.LANCZOS)
-            resized.save(os.path.join(out_dir, "ic_launcher.png"))
-            resized.save(os.path.join(out_dir, "ic_launcher_round.png"))
-          print("Generated mipmap launcher icons cleanly.")
-          PY
-
       - name: Generate signing keystore & build signed Release APK
         working-directory: android
         run: |
@@ -103,7 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="Scholia v2.1.0 Mobile Apps (Android APK + iPhone IPA) — connects live to https://scholia-study.youssef-elboraei-2010.workers.dev with AI Interactive Story Timeline, Exam-Paper Letter-Match, Cornell Notes, Document Analysis Studio, and 8-Mode Study Lab."
+          NOTES="Scholia v2.1.0 Mobile Apps (Android APK + iPhone IPA) - connects live to https://scholia-study.youssef-elboraei-2010.workers.dev with AI Interactive Story Timeline, Exam-Paper Letter-Match, Cornell Notes, Document Analysis Studio, and 8-Mode Study Lab."
           if gh release view v2.1.0 >/dev/null 2>&1; then
             gh release upload v2.1.0 \
               release-out/Scholia-2.1.0-Android.apk \
