@@ -25,6 +25,7 @@ export function defaultProgress(): DeckProgress {
     sorterSolvedIds: [],
     feynmanScores: {},
     cornellSummaryDraft: '',
+    testReports: [],
   };
 }
 
@@ -47,6 +48,7 @@ export function hydrateProgress(raw?: Partial<DeckProgress>): DeckProgress {
     sorterSolvedIds: raw.sorterSolvedIds ?? [],
     feynmanScores: raw.feynmanScores ?? {},
     cornellSummaryDraft: raw.cornellSummaryDraft ?? '',
+    testReports: raw.testReports ?? [],
   };
 }
 

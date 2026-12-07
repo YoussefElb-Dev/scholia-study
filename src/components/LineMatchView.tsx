@@ -2,17 +2,31 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Check,
   ClipboardList,
+  Download,
   Eye,
   EyeOff,
+  Infinity as InfinityIcon,
   Link2,
   Loader2,
+  Plus,
   Printer,
   RotateCcw,
   Shuffle,
   Sparkles,
   X,
 } from 'lucide-react';
-import type { DeckProgress, LineMatchPair, LineMatchRound, StudyDeck } from '../types/study';
+import type {
+  DeckProgress,
+  LineMatchPair,
+  LineMatchRound,
+  StudyDeck,
+  TestAttemptReport,
+} from '../types/study';
+import {
+  createPaperMatchTestReport,
+  exportTestReportPdf,
+  printTestReport,
+} from '../lib/pdfReport';
 
 interface LineMatchViewProps {
   deck: StudyDeck;
@@ -21,6 +35,8 @@ interface LineMatchViewProps {
   onRoundComplete: (roundId: string) => void;
   onPaperRoundComplete: (roundId: string) => void;
   onGenerateMoreRound: () => Promise<void>;
+  onAddCustomPair?: (term: string, definition: string) => void;
+  onRecordTestReport?: (report: TestAttemptReport) => void;
   isGeneratingMore: boolean;
 }
 
@@ -36,7 +52,19 @@ interface LineCoords {
   state: 'correct' | 'wrong';
 }
 
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+/**
+ * Converts a 0-based index into an unlimited alphabetic code:
+ * 0 -> A, 25 -> Z, 26 -> AA, 27 -> AB ... 51 -> AZ, 52 -> BA ...
+ */
+function indexToLetterCode(idx: number): string {
+  let n = idx;
+  let code = '';
+  while (n >= 0) {
+    code = String.fromCharCode(65 + (n % 26)) + code;
+    n = Math.floor(n / 26) - 1;
+  }
+  return code;
+}
 
 function deterministicShuffle<T>(items: T[], seed: number): T[] {
   const arr = [...items];
@@ -54,6 +82,8 @@ function bezierPath(a: Point, b: Point): string {
   return `M ${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`;
 }
 
+type BatchSizeOption = 'all' | 6 | 10 | 15 | 25;
+
 export function LineMatchView({
   deck,
   progress,
@@ -61,11 +91,19 @@ export function LineMatchView({
   onRoundComplete,
   onPaperRoundComplete,
   onGenerateMoreRound,
+  onAddCustomPair,
+  onRecordTestReport,
   isGeneratingMore,
 }: LineMatchViewProps) {
   const [mode, setMode] = useState<'diagram' | 'paper'>(initialMode);
+  const [batchSize, setBatchSize] = useState<BatchSizeOption>('all');
   const [roundIdx, setRoundIdx] = useState(0);
   const [shuffleSeed, setShuffleSeed] = useState(17);
+
+  // Custom pair adder state
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [customTerm, setCustomTerm] = useState('');
+  const [customDef, setCustomDef] = useState('');
 
   // Diagram mode state
   const [selectedLeftId, setSelectedLeftId] = useState<string | null>(null);
@@ -82,7 +120,7 @@ export function LineMatchView({
   const [activePaperTermId, setActivePaperTermId] = useState<string | null>(null);
   const [paperGraded, setPaperGraded] = useState(false);
   const [showKey, setShowKey] = useState(false);
-  const [useCombinedSheet, setUseCombinedSheet] = useState(false);
+  const [latestPaperReport, setLatestPaperReport] = useState<TestAttemptReport | null>(null);
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const leftAnchorRefs = useRef<Record<string, HTMLSpanElement | null>>({});
@@ -93,32 +131,72 @@ export function LineMatchView({
     setMode(initialMode);
   }, [initialMode]);
 
-  const rounds = deck.lineMatchRounds;
-  const safeRoundIdx = Math.min(roundIdx, Math.max(0, rounds.length - 1));
-  const selectedRound = rounds[safeRoundIdx];
-
-  const combinedRound: LineMatchRound | null = useMemo(() => {
-    if (rounds.length < 2) return null;
+  /**
+   * Collect EVERY unique term & definition across the entire deck with NO limits:
+   * - All lineMatchRounds pairs
+   * - All studyGuide keyTerms
+   * - All flashcards
+   */
+  const allDeckPairs: LineMatchPair[] = useMemo(() => {
     const seen = new Set<string>();
-    const merged: LineMatchPair[] = [];
-    rounds.forEach((r) => {
-      r.pairs.forEach((p) => {
-        const key = p.term.toLowerCase();
-        if (!seen.has(key) && merged.length < 12) {
-          seen.add(key);
-          merged.push(p);
-        }
-      });
-    });
-    return {
-      id: `combined_${deck.id}`,
-      title: `${deck.title} — Comprehensive Matching Sheet`,
-      subtitle: 'All vocabulary terms & definitions across rounds combined on one exam paper.',
-      pairs: merged,
-    };
-  }, [rounds, deck.id, deck.title]);
+    const list: LineMatchPair[] = [];
 
-  const currentRound = mode === 'paper' && useCombinedSheet && combinedRound ? combinedRound : selectedRound;
+    const add = (idHint: string, term: string, definition: string) => {
+      const t = term.trim();
+      const d = definition.trim();
+      if (!t || !d) return;
+      const key = t.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push({ id: `unlim_${list.length + 1}_${idHint}`, term: t, definition: d });
+    };
+
+    deck.lineMatchRounds.forEach((r, ri) => {
+      r.pairs.forEach((p, pi) => add(`${ri}_${pi}`, p.term, p.definition));
+    });
+    deck.studyGuide.forEach((sec, si) => {
+      sec.keyTerms.forEach((kt, ki) => add(`sg_${si}_${ki}`, kt.term, kt.definition));
+    });
+    deck.flashcards.forEach((fc, fi) => {
+      if (fc.front.length <= 75 && !fc.front.endsWith('?')) {
+        add(`fc_${fi}`, fc.front, fc.back);
+      }
+    });
+
+    return list;
+  }, [deck]);
+
+  // Build dynamic rounds based on chosen batchSize ('all' = 1 unlimited sheet with all terms, or chunked by batchSize)
+  const dynamicRounds: LineMatchRound[] = useMemo(() => {
+    if (allDeckPairs.length === 0) return deck.lineMatchRounds;
+    if (batchSize === 'all') {
+      return [
+        {
+          id: `unlimited_all_${deck.id}`,
+          title: `${deck.title} — All ${allDeckPairs.length} Terms (Unlimited)`,
+          subtitle: `Complete unlimited matching across all ${allDeckPairs.length} terms and definitions from your paper.`,
+          pairs: allDeckPairs,
+        },
+      ];
+    }
+    const chunks: LineMatchRound[] = [];
+    const totalChunks = Math.ceil(allDeckPairs.length / batchSize);
+    for (let c = 0; c < totalChunks; c++) {
+      const slice = allDeckPairs.slice(c * batchSize, (c + 1) * batchSize);
+      if (slice.length > 0) {
+        chunks.push({
+          id: `batch_${batchSize}_${c + 1}`,
+          title: `Batch ${c + 1} of ${totalChunks} (Terms ${c * batchSize + 1}–${c * batchSize + slice.length})`,
+          subtitle: `Matching batch of ${slice.length} terms (out of ${allDeckPairs.length} total terms).`,
+          pairs: slice,
+        });
+      }
+    }
+    return chunks;
+  }, [allDeckPairs, batchSize, deck.id, deck.title, deck.lineMatchRounds]);
+
+  const safeRoundIdx = Math.min(roundIdx, Math.max(0, dynamicRounds.length - 1));
+  const currentRound = dynamicRounds[safeRoundIdx];
 
   const leftItems: LineMatchPair[] = useMemo(
     () => (currentRound ? currentRound.pairs : []),
@@ -136,17 +214,17 @@ export function LineMatchView({
     return shuffled;
   }, [currentRound, shuffleSeed, safeRoundIdx]);
 
-  // Map pairId -> assigned letter in definition bank (A, B, C...)
+  // Map pairId -> assigned letter code in definition bank (A..Z, AA..ZZ)
   const letterByPairId = useMemo(() => {
     const map: Record<string, string> = {};
     rightItems.forEach((item, idx) => {
-      map[item.id] = ALPHABET[idx] ?? String(idx + 1);
+      map[item.id] = indexToLetterCode(idx);
     });
     return map;
   }, [rightItems]);
 
   const validLetters = useMemo(
-    () => rightItems.map((_, idx) => ALPHABET[idx] ?? String(idx + 1)),
+    () => rightItems.map((_, idx) => indexToLetterCode(idx)),
     [rightItems]
   );
 
@@ -161,7 +239,8 @@ export function LineMatchView({
     setActivePaperTermId(null);
     setPaperGraded(false);
     setShowKey(false);
-  }, [deck.id, safeRoundIdx, shuffleSeed, useCombinedSheet]);
+    setLatestPaperReport(null);
+  }, [deck.id, safeRoundIdx, shuffleSeed, batchSize]);
 
   const computeCoords = useCallback(() => {
     const board = boardRef.current;
@@ -317,9 +396,9 @@ export function LineMatchView({
   const matchedCount = Object.keys(matchedIds).length;
   const isDiagramComplete = matchedCount === totalPairs;
 
-  // Paper worksheet helpers
-  const assignPaperLetter = (termId: string, rawLetter: string) => {
-    const clean = rawLetter.trim().toUpperCase().slice(0, 1);
+  // Paper worksheet helpers supporting unlimited multi-letter codes (A..Z, AA..ZZ)
+  const assignPaperLetter = (termId: string, rawLetter: string, autoAdvance = false) => {
+    const clean = rawLetter.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 3);
     setPaperGraded(false);
     if (!clean) {
       setPaperAnswers((prev) => {
@@ -329,19 +408,23 @@ export function LineMatchView({
       });
       return;
     }
-    if (!validLetters.includes(clean)) return;
+    const exactMatch = validLetters.includes(clean);
+    const prefixMatch = validLetters.some((l) => l.startsWith(clean));
+    if (!exactMatch && !prefixMatch) return;
+
     setPaperAnswers((prev) => ({ ...prev, [termId]: clean }));
 
-    // Auto-advance active term to next unanswered row
-    const nextBlank = leftItems.find((it) => it.id !== termId && !paperAnswers[it.id]);
-    setActivePaperTermId(nextBlank ? nextBlank.id : null);
+    if (autoAdvance && exactMatch) {
+      const nextBlank = leftItems.find((it) => it.id !== termId && !paperAnswers[it.id]);
+      setActivePaperTermId(nextBlank ? nextBlank.id : null);
+    }
   };
 
   const handlePickDefinitionLetter = (letter: string) => {
     const targetId =
       activePaperTermId ?? leftItems.find((it) => !paperAnswers[it.id])?.id ?? leftItems[0]?.id;
     if (!targetId) return;
-    assignPaperLetter(targetId, letter);
+    assignPaperLetter(targetId, letter, true);
   };
 
   const filledPaperCount = leftItems.filter((it) => Boolean(paperAnswers[it.id])).length;
@@ -355,6 +438,27 @@ export function LineMatchView({
     if (correctPaperCount === totalPairs && totalPairs > 0) {
       onPaperRoundComplete(currentRound.id);
     }
+    const attemptNum = (progress.testReports?.length ?? 0) + 1;
+    const report = createPaperMatchTestReport(
+      deck,
+      currentRound.title,
+      leftItems,
+      rightItems,
+      paperAnswers,
+      letterByPairId,
+      attemptNum
+    );
+    setLatestPaperReport(report);
+    onRecordTestReport?.(report);
+  };
+
+  const handleAddPairSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customTerm.trim() || !customDef.trim()) return;
+    onAddCustomPair?.(customTerm.trim(), customDef.trim());
+    setCustomTerm('');
+    setCustomDef('');
+    setShowAddForm(false);
   };
 
   const completedPaperRounds = progress.completedPaperRounds ?? [];
@@ -393,6 +497,14 @@ export function LineMatchView({
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2C2922] bg-[#171614] text-xs text-[#E5C185] hover:bg-[#1F1D18] transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Term Pair
+          </button>
+          <button
+            type="button"
             onClick={() => setShuffleSeed((s) => s + 7)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#26262C] bg-[#151518] text-xs text-[#D8D3C8] hover:border-[#E5C185]/45 transition-colors cursor-pointer"
           >
@@ -410,6 +522,7 @@ export function LineMatchView({
                 setPaperAnswers({});
                 setPaperGraded(false);
                 setShowKey(false);
+                setLatestPaperReport(null);
                 setActivePaperTermId(leftItems[0]?.id ?? null);
               }
             }}
@@ -421,7 +534,13 @@ export function LineMatchView({
           {mode === 'paper' && (
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => {
+                if (latestPaperReport) {
+                  printTestReport(latestPaperReport);
+                } else {
+                  window.print();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#26262C] bg-[#151518] text-xs text-[#D8D3C8] hover:border-[#E5C185]/45 transition-colors cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -431,14 +550,58 @@ export function LineMatchView({
         </div>
       </div>
 
+      {/* Add Custom Term & Definition Drawer */}
+      {showAddForm && (
+        <form
+          onSubmit={handleAddPairSubmit}
+          className="no-print mb-5 rounded-xl border border-[#E5C185]/40 bg-[#161512] p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <span className="font-mono-label text-[11px] uppercase tracking-wider text-[#E5C185]">
+              Add Custom Term &amp; Definition (No Limit)
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="text-[#8E8A82] hover:text-[#F4F1EA] text-xs cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <input
+              type="text"
+              value={customTerm}
+              onChange={(e) => setCustomTerm(e.target.value)}
+              placeholder="Term or concept (e.g. Chemiosmosis)"
+              className="sm:col-span-4 rounded-lg border border-[#2A2924] bg-[#111113] px-3 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:border-[#E5C185]"
+            />
+            <input
+              type="text"
+              value={customDef}
+              onChange={(e) => setCustomDef(e.target.value)}
+              placeholder="Exact academic definition..."
+              className="sm:col-span-6 rounded-lg border border-[#2A2924] bg-[#111113] px-3 py-2 text-xs text-[#F4F1EA] focus:outline-none focus:border-[#E5C185]"
+            />
+            <button
+              type="submit"
+              className="sm:col-span-2 rounded-lg bg-[#E5C185] text-[#0B0B0C] text-xs font-semibold px-3 py-2 hover:bg-[#edd19e] cursor-pointer"
+            >
+              Add Pair
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Header bar */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#1E1E22]">
         <div>
           <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-            <span className="font-mono-label text-[11px] uppercase tracking-wider text-[#E5C185]">
+            <span className="inline-flex items-center gap-1.5 font-mono-label text-[11px] uppercase tracking-wider text-[#E5C185]">
+              <InfinityIcon className="w-3.5 h-3.5" />
               {mode === 'diagram'
-                ? 'Interactive Line-Matching Diagram'
-                : 'Classic Exam-Paper Matching Worksheet'}
+                ? `Unlimited Line-Matching Diagram (${allDeckPairs.length} Total Terms)`
+                : `Unlimited Exam-Paper Matching Worksheet (${allDeckPairs.length} Total Terms)`}
             </span>
             {((mode === 'diagram' && progress.completedMatchRounds.includes(currentRound.id)) ||
               (mode === 'paper' && completedPaperRounds.includes(currentRound.id))) && (
@@ -453,8 +616,8 @@ export function LineMatchView({
           </h1>
           <p className="text-xs sm:text-sm text-[#9B978E] mt-1">
             {mode === 'diagram'
-              ? 'Drag a line from any term on the left to its matching definition on the right — or tap a term, then tap its definition.'
-              : 'Directions: Match each numbered word or concept on the left with the letter of the best definition on the right. Type the letter into the blank or tap a row then tap a lettered definition.'}
+              ? 'Drag a line from any term on the left to its matching definition on the right — or tap a term, then tap its definition. Zero pair limit.'
+              : 'Directions: Match each numbered word or concept on the left with the letter code of the best definition on the right. Type the letter into the blank or tap a row then tap a lettered definition.'}
           </p>
         </div>
 
@@ -489,48 +652,35 @@ export function LineMatchView({
         </div>
       </div>
 
-      {/* Round tabs */}
-      <div className="no-print flex items-center justify-between gap-3 mt-4 mb-5 flex-wrap">
+      {/* Batch Size & Round Selector Bar (No Limits) */}
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 mt-4 mb-5">
         <div className="flex items-center gap-2 flex-wrap">
-          {rounds.map((r, idx) => {
-            const active = !useCombinedSheet && idx === safeRoundIdx;
-            const done =
-              mode === 'diagram'
-                ? progress.completedMatchRounds.includes(r.id)
-                : completedPaperRounds.includes(r.id);
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => {
-                  setUseCombinedSheet(false);
-                  setRoundIdx(idx);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs border transition-all cursor-pointer flex items-center gap-1.5 ${
-                  active
-                    ? 'border-[#E5C185]/70 bg-[#1B1914] text-[#F4F1EA]'
-                    : 'border-[#222227] bg-[#141417] text-[#9B978E] hover:text-[#F4F1EA]'
-                }`}
-              >
-                <span>Round {idx + 1}</span>
-                {done && <Check className="w-3 h-3 text-[#6CD4A0]" />}
-              </button>
-            );
-          })}
-
-          {mode === 'paper' && combinedRound && (
+          <span className="font-mono-label text-[10px] uppercase tracking-wider text-[#8E8A82]">
+            Terms Per Sheet:
+          </span>
+          {([
+            { value: 'all' as BatchSizeOption, label: `All Terms (${allDeckPairs.length} — No Limit)` },
+            { value: 6 as BatchSizeOption, label: '6 / Round' },
+            { value: 10 as BatchSizeOption, label: '10 / Round' },
+            { value: 15 as BatchSizeOption, label: '15 / Round' },
+            { value: 25 as BatchSizeOption, label: '25 / Round' },
+          ]).map((opt) => (
             <button
+              key={String(opt.value)}
               type="button"
-              onClick={() => setUseCombinedSheet(true)}
-              className={`px-3 py-1.5 rounded-lg text-xs border transition-all cursor-pointer flex items-center gap-1.5 ${
-                useCombinedSheet
-                  ? 'border-[#E5C185]/70 bg-[#1B1914] text-[#F4F1EA]'
+              onClick={() => {
+                setBatchSize(opt.value);
+                setRoundIdx(0);
+              }}
+              className={`px-2.5 py-1 rounded-lg text-xs border transition-all cursor-pointer ${
+                batchSize === opt.value
+                  ? 'border-[#E5C185]/75 bg-[#1B1914] text-[#E5C185] font-semibold'
                   : 'border-[#222227] bg-[#141417] text-[#9B978E] hover:text-[#F4F1EA]'
               }`}
             >
-              <span>Full Exam Paper ({combinedRound.pairs.length} Terms)</span>
+              {opt.label}
             </button>
-          )}
+          ))}
         </div>
 
         <button
@@ -544,9 +694,39 @@ export function LineMatchView({
           ) : (
             <Sparkles className="w-3.5 h-3.5" />
           )}
-          New AI Round
+          + Generate More AI Pairs
         </button>
       </div>
+
+      {/* Batch Round Tabs when chunked */}
+      {dynamicRounds.length > 1 && (
+        <div className="no-print flex items-center gap-2 flex-wrap mb-5">
+          {dynamicRounds.map((r, idx) => {
+            const active = idx === safeRoundIdx;
+            const done =
+              mode === 'diagram'
+                ? progress.completedMatchRounds.includes(r.id)
+                : completedPaperRounds.includes(r.id);
+            return (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setRoundIdx(idx)}
+                className={`px-3 py-1.5 rounded-lg text-xs border transition-all cursor-pointer flex items-center gap-1.5 ${
+                  active
+                    ? 'border-[#E5C185]/70 bg-[#1B1914] text-[#F4F1EA]'
+                    : 'border-[#222227] bg-[#141417] text-[#9B978E] hover:text-[#F4F1EA]'
+                }`}
+              >
+                <span>
+                  Batch {idx + 1} ({r.pairs.length} Terms)
+                </span>
+                {done && <Check className="w-3 h-3 text-[#6CD4A0]" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* MODE 1: VISUAL LINE-MATCHING DIAGRAM */}
       {mode === 'diagram' && (
@@ -602,9 +782,9 @@ export function LineMatchView({
               {/* Left Column: Terms */}
               <div className="space-y-3">
                 <div className="font-mono-label text-[10px] uppercase tracking-widest text-[#7E7A72] px-1">
-                  Terms
+                  Terms ({leftItems.length})
                 </div>
-                {leftItems.map((item) => {
+                {leftItems.map((item, idx) => {
                   const isMatched = Boolean(matchedIds[item.id]);
                   const isSelected = selectedLeftId === item.id;
                   const isWrong = wrongAttempt?.leftId === item.id;
@@ -631,6 +811,9 @@ export function LineMatchView({
                       className={`relative w-full min-h-[64px] sm:min-h-[68px] text-left rounded-xl border px-3 sm:px-4 py-3 pr-6 flex items-center justify-between transition-all cursor-grab active:cursor-grabbing ${cardClass}`}
                     >
                       <span className="text-xs sm:text-sm font-medium leading-snug break-words">
+                        <span className="font-mono-label text-[11px] text-[#8E8A82] mr-2">
+                          {idx + 1}.
+                        </span>
                         {item.term}
                       </span>
                       <span
@@ -653,7 +836,7 @@ export function LineMatchView({
               {/* Right Column: Definitions */}
               <div className="space-y-3">
                 <div className="font-mono-label text-[10px] uppercase tracking-widest text-[#7E7A72] px-1">
-                  Definitions
+                  Definitions ({rightItems.length})
                 </div>
                 {rightItems.map((item) => {
                   const isMatched = Object.values(matchedIds).includes(item.id);
@@ -710,13 +893,13 @@ export function LineMatchView({
             <div className="mt-6 rounded-xl border border-[#E5C185]/45 bg-[#1A1813] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium text-[#F4F1EA]">
-                  Round complete — {totalPairs}/{totalPairs} diagrams aligned
+                  Complete — {totalPairs}/{totalPairs} diagrams aligned
                   {mistakes === 0
                     ? ' with zero errors.'
                     : ` (${mistakes} ${mistakes === 1 ? 'miss' : 'misses'}).`}
                 </p>
                 <p className="text-xs text-[#9B978E] mt-0.5">
-                  Switch to Exam-Paper Letter Match to test yourself without visual hints, or advance to the next round.
+                  Switch to Exam-Paper Letter Match to grade and export a PDF report with right &amp; wrong highlighted.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -727,13 +910,13 @@ export function LineMatchView({
                 >
                   Try Exam Paper
                 </button>
-                {safeRoundIdx < rounds.length - 1 ? (
+                {safeRoundIdx < dynamicRounds.length - 1 ? (
                   <button
                     type="button"
                     onClick={() => setRoundIdx(safeRoundIdx + 1)}
                     className="px-4 py-2 rounded-lg bg-[#E5C185] text-[#0B0B0C] text-xs font-semibold hover:bg-[#edd19e] transition-colors cursor-pointer"
                   >
-                    Next Round
+                    Next Batch
                   </button>
                 ) : (
                   <button
@@ -750,16 +933,61 @@ export function LineMatchView({
         </>
       )}
 
-      {/* MODE 2: CLASSIC EXAM-PAPER LETTER-MATCH WORKSHEET */}
+      {/* MODE 2: CLASSIC EXAM-PAPER LETTER-MATCH WORKSHEET (UNLIMITED TERMS) */}
       {mode === 'paper' && (
         <div className="space-y-5">
+          {/* Graded Report & PDF Export Banner when paper is graded */}
+          {paperGraded && latestPaperReport && (
+            <div className="rounded-xl border border-[#E5C185]/50 bg-[#171612] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="font-mono-label text-[10px] uppercase tracking-wider text-[#E5C185]">
+                  Official Graded Matching Worksheet Report · Attempt #{latestPaperReport.attemptNumber}
+                </span>
+                <h3 className="font-editorial text-xl font-semibold text-[#F4F1EA]">
+                  {latestPaperReport.correctCount} / {latestPaperReport.totalQuestions} Correct ({
+                    latestPaperReport.scorePct
+                  }%)
+                </h3>
+                <div className="flex items-center gap-3 mt-1 font-mono-label text-xs">
+                  <span className="text-[#6CD4A0]">
+                    ✓ Right: {latestPaperReport.correctCount}
+                  </span>
+                  <span className="text-[#E57A6B]">
+                    ✗ Wrong: {latestPaperReport.wrongCount}
+                  </span>
+                  <span className="text-[#9B978E]">
+                    Unanswered: {latestPaperReport.unansweredCount}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => exportTestReportPdf(latestPaperReport)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#E5C185] text-[#0B0B0C] text-xs font-semibold hover:bg-[#edd19e] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export PDF Report
+                </button>
+                <button
+                  type="button"
+                  onClick={() => printTestReport(latestPaperReport)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#353024] bg-[#141417] text-xs text-[#F4F1EA] hover:border-[#E5C185] cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#E5C185]" />
+                  Print Highlighted Report
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Two-column exam sheet layout */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Column I: Numbered Words / Terms with Letter Blank */}
             <div className="lg:col-span-5 rounded-xl border border-[#232329] bg-[#131316] p-4 sm:p-5">
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#1F1F25]">
                 <span className="font-mono-label text-[10px] uppercase tracking-widest text-[#E5C185]">
-                  Column I · Vocabulary &amp; Terms
+                  Column I · Vocabulary &amp; Terms ({leftItems.length})
                 </span>
                 <span className="font-mono-label text-[10px] text-[#7E7A72]">
                   Write Letter (A–{validLetters[validLetters.length - 1]})
@@ -776,8 +1004,8 @@ export function LineMatchView({
                   let rowBorder = 'border-[#232329] bg-[#16161A]';
                   if (paperGraded) {
                     rowBorder = isCorrect
-                      ? 'border-[#6CD4A0]/55 bg-[#121D17]'
-                      : 'border-[#E57A6B]/55 bg-[#1D1313]';
+                      ? 'border-[#6CD4A0] bg-[#102419]'
+                      : 'border-[#E57A6B] bg-[#261214]';
                   } else if (isActive) {
                     rowBorder = 'border-[#E5C185] bg-[#1A1813]';
                   }
@@ -789,21 +1017,21 @@ export function LineMatchView({
                       className={`rounded-xl border px-3 py-2.5 transition-all cursor-pointer ${rowBorder}`}
                     >
                       <div className="flex items-center gap-3">
-                        <span className="font-mono-label text-xs text-[#8E8A82] w-5 shrink-0">
+                        <span className="font-mono-label text-xs text-[#8E8A82] w-6 shrink-0">
                           {idx + 1}.
                         </span>
 
-                        {/* Classic Exam Blank Input */}
+                        {/* Classic Exam Blank Input supporting multi-letter codes (A..Z, AA..ZZ) */}
                         <div className="relative flex items-center">
                           <input
                             type="text"
-                            maxLength={1}
+                            maxLength={3}
                             value={assigned}
                             onFocus={() => setActivePaperTermId(item.id)}
-                            onChange={(e) => assignPaperLetter(item.id, e.target.value)}
+                            onChange={(e) => assignPaperLetter(item.id, e.target.value, false)}
                             aria-label={`Match letter for ${item.term}`}
                             placeholder="__"
-                            className={`w-10 h-9 text-center font-mono-label text-sm font-semibold uppercase rounded-lg border-b-2 bg-[#0F0F12] focus:outline-none transition-colors ${
+                            className={`w-12 h-9 text-center font-mono-label text-sm font-semibold uppercase rounded-lg border-b-2 bg-[#0F0F12] focus:outline-none transition-colors ${
                               paperGraded
                                 ? isCorrect
                                   ? 'border-[#6CD4A0] text-[#6CD4A0]'
@@ -818,7 +1046,7 @@ export function LineMatchView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                assignPaperLetter(item.id, '');
+                                assignPaperLetter(item.id, '', false);
                               }}
                               aria-label="Clear letter"
                               className="no-print -ml-1.5 p-0.5 text-[#6E6A63] hover:text-[#E57A6B] cursor-pointer"
@@ -835,14 +1063,15 @@ export function LineMatchView({
                           {(paperGraded || showKey) && (
                             <div className="mt-1 flex items-center gap-2 font-mono-label text-[10px]">
                               {paperGraded && isCorrect && (
-                                <span className="inline-flex items-center gap-1 text-[#6CD4A0]">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#6CD4A0]/20 text-[#6CD4A0] font-semibold">
                                   <Check className="w-3 h-3" />
-                                  Correct ({expected})
+                                  RIGHT ({expected})
                                 </span>
                               )}
                               {paperGraded && !isCorrect && (
-                                <span className="text-[#E57A6B]">
-                                  Key: <span className="text-[#E5C185]">{expected}</span>
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#E57A6B]/20 text-[#E57A6B] font-semibold">
+                                  <X className="w-3 h-3" />
+                                  WRONG {assigned ? `(You: ${assigned})` : '(Blank)'} · Correct Key: {expected}
                                 </span>
                               )}
                               {!paperGraded && showKey && (
@@ -869,9 +1098,9 @@ export function LineMatchView({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  assignPaperLetter(item.id, ltr);
+                                  assignPaperLetter(item.id, ltr, true);
                                 }}
-                                className={`w-6 h-6 rounded text-[11px] font-mono-label font-semibold transition-colors cursor-pointer ${
+                                className={`px-1.5 h-6 min-w-[24px] rounded text-[11px] font-mono-label font-semibold transition-colors cursor-pointer ${
                                   assigned === ltr
                                     ? 'bg-[#E5C185] text-[#0B0B0C]'
                                     : usedElsewhere
@@ -895,7 +1124,7 @@ export function LineMatchView({
             <div className="lg:col-span-7 rounded-xl border border-[#232329] bg-[#131316] p-4 sm:p-5">
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-[#1F1F25]">
                 <span className="font-mono-label text-[10px] uppercase tracking-widest text-[#E5C185]">
-                  Column II · Definition Bank
+                  Column II · Definition Bank ({rightItems.length})
                 </span>
                 <span className="no-print font-mono-label text-[10px] text-[#7E7A72]">
                   Tap a definition to fill the active blank
@@ -904,7 +1133,7 @@ export function LineMatchView({
 
               <div className="space-y-2.5">
                 {rightItems.map((item, idx) => {
-                  const letter = ALPHABET[idx] ?? String(idx + 1);
+                  const letter = indexToLetterCode(idx);
                   const claimedByNumbers = leftItems
                     .map((left, li) => (paperAnswers[left.id] === letter ? li + 1 : null))
                     .filter((n): n is number => n !== null);
@@ -921,7 +1150,7 @@ export function LineMatchView({
                       }`}
                     >
                       <span
-                        className={`w-7 h-7 rounded-lg font-mono-label text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`px-2 h-7 min-w-[28px] rounded-lg font-mono-label text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5 ${
                           claimedByNumbers.length > 0
                             ? 'bg-[#E5C185] text-[#0B0B0C]'
                             : 'bg-[#1E1E24] border border-[#2D2D36] text-[#E5C185]'
@@ -950,13 +1179,11 @@ export function LineMatchView({
               {paperGraded ? (
                 <span className="text-[#F4F1EA] font-medium">
                   Paper Graded: {correctPaperCount} of {totalPairs} correct ({paperScorePct}%).
-                  {correctPaperCount === totalPairs
-                    ? ' Flawless matching sheet.'
-                    : ' Review the highlighted keys above and retry shuffled.'}
+                  Right answers are highlighted in green and wrong answers in red.
                 </span>
               ) : (
                 <span>
-                  Fill all {totalPairs} blanks using letters A–{validLetters[validLetters.length - 1]}, then grade your worksheet.
+                  Fill all {totalPairs} blanks using letters A–{validLetters[validLetters.length - 1]}, then grade your worksheet to generate a printable &amp; PDF-exportable report.
                 </span>
               )}
             </div>
@@ -976,7 +1203,7 @@ export function LineMatchView({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#E5C185] text-[#0B0B0C] text-xs font-semibold hover:bg-[#edd19e] transition-colors cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
-                Grade Exam Paper
+                Grade Paper &amp; Generate Report
               </button>
             </div>
           </div>

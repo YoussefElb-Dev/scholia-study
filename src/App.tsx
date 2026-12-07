@@ -19,6 +19,7 @@ import type {
   StoryTimelineStyle,
   StudyDeck,
   StudyTab,
+  TestAttemptReport,
 } from './types/study';
 import {
   defaultProgress,
@@ -88,7 +89,7 @@ export default function App() {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3600);
+    window.setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3800);
   };
 
   const updateProgress = (updater: (curr: DeckProgress) => DeckProgress) => {
@@ -96,6 +97,53 @@ export default function App() {
       const curr = prev[activeDeck.id] ?? defaultProgress();
       return { ...prev, [activeDeck.id]: updater(curr) };
     });
+  };
+
+  const handleRecordTestReport = (report: TestAttemptReport) => {
+    updateProgress((curr) => ({
+      ...curr,
+      testReports: [
+        report,
+        ...(curr.testReports ?? []).filter((r) => r.id !== report.id),
+      ].slice(0, 50),
+    }));
+    showToast(
+      `Saved Test Report #${report.attemptNumber} (${report.scorePct}% · ${report.correctCount}/${report.totalQuestions} right)`
+    );
+  };
+
+  const handleAddCustomPair = (term: string, definition: string) => {
+    const cleanTerm = term.trim();
+    const cleanDef = definition.trim();
+    if (!cleanTerm || !cleanDef) return;
+
+    setDecks((prev) =>
+      prev.map((d) => {
+        if (d.id !== activeDeck.id) return d;
+        const newPair = {
+          id: `custom_pair_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          term: cleanTerm,
+          definition: cleanDef,
+        };
+        const rounds = [...d.lineMatchRounds];
+        if (rounds.length === 0) {
+          rounds.push({
+            id: `match_custom_${Date.now()}`,
+            title: 'Round 1 — Custom & Extracted Terms',
+            subtitle: 'Unlimited concept matching sheet.',
+            pairs: [newPair],
+          });
+        } else {
+          const lastIdx = rounds.length - 1;
+          rounds[lastIdx] = {
+            ...rounds[lastIdx],
+            pairs: [...rounds[lastIdx].pairs, newPair],
+          };
+        }
+        return { ...d, lineMatchRounds: rounds };
+      })
+    );
+    showToast(`Added “${cleanTerm}” to unlimited matching pool.`);
   };
 
   const openMatchTab = (mode: 'diagram' | 'paper' = 'diagram') => {
@@ -106,8 +154,11 @@ export default function App() {
   const handleDeckCreated = (newDeck: StudyDeck) => {
     setDecks((prev) => [newDeck, ...prev]);
     setActiveDeckId(newDeck.id);
-    setTab('guide');
-    showToast(`Created “${newDeck.title}” via ${newDeck.providerUsed ?? 'AI'}`);
+    setTab('exam');
+    const totalMatchPairs = newDeck.lineMatchRounds.reduce((acc, r) => acc + r.pairs.length, 0);
+    showToast(
+      `Created “${newDeck.title}” (${newDeck.mcqs.length} questions · ${totalMatchPairs} matching terms)`
+    );
   };
 
   const handleDeleteDeck = (deckId: string) => {
@@ -310,7 +361,7 @@ export default function App() {
                       >
                         <div className="font-medium truncate">{d.title}</div>
                         <div className="text-[10px] text-[#8E8A82] truncate">
-                          {d.sources[0]?.name ?? d.subject}
+                          {d.sources[0]?.name ?? d.subject} · {d.mcqs.length} Qs
                         </div>
                       </button>
                       {decks.length > 1 && (
@@ -455,6 +506,7 @@ export default function App() {
             }}
             onGenerateMoreMcqs={() => handleGenerateMore('mcqs')}
             isGeneratingMore={generatingMoreKind === 'mcqs'}
+            onRecordTestReport={handleRecordTestReport}
           />
         )}
 
@@ -545,6 +597,8 @@ export default function App() {
             }
             onGenerateMoreRound={() => handleGenerateMore('lineMatch')}
             isGeneratingMore={generatingMoreKind === 'lineMatch'}
+            onAddCustomPair={handleAddCustomPair}
+            onRecordTestReport={handleRecordTestReport}
           />
         )}
 

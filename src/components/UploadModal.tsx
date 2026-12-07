@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
+  CheckCircle2,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -11,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AiConfig, StudyDeck } from '../types/study';
-import { parseStudyFiles } from '../lib/parsers';
+import { extractTermsAndDefinitions, parseStudyFiles } from '../lib/parsers';
 import { generateStudySetApi } from '../lib/api';
 
 interface UploadModalProps {
@@ -34,6 +35,7 @@ export function UploadModal({
   const [titleHint, setTitleHint] = useState('');
   const [focusPrompt, setFocusPrompt] = useState('');
   const [difficulty, setDifficulty] = useState<'foundational' | 'standard' | 'rigorous'>('standard');
+  const [customQuestionCount, setCustomQuestionCount] = useState<string>('');
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +46,11 @@ export function UploadModal({
       setFiles((prev) => [...prev, ...initialFiles]);
     }
   }, [open, initialFiles]);
+
+  const liveExtractedFromNotes = useMemo(() => {
+    if (!notes.trim()) return [];
+    return extractTermsAndDefinitions(notes);
+  }, [notes]);
 
   if (!open) return null;
 
@@ -65,14 +72,28 @@ export function UploadModal({
     }
     setError(null);
     try {
-      setStage('Extracting text, slides, and visual notes from your files…');
+      setStage('Extracting all text, terms, definitions, and slides from your files…');
       const bundle = await parseStudyFiles(files, notes);
 
       if (!bundle.combinedText && bundle.images.length === 0) {
         throw new Error('No readable text or images could be extracted from the attached files.');
       }
 
-      setStage('Analyzing document structure & synthesizing study guide, exams, matching papers, and study lab…');
+      const detectedTermsCount = bundle.extractedTerms.length;
+      const parsedCustomCount = parseInt(customQuestionCount, 10);
+      const targetQuestionCount =
+        !Number.isNaN(parsedCustomCount) && parsedCustomCount > 0
+          ? parsedCustomCount
+          : detectedTermsCount > 0
+            ? detectedTermsCount
+            : undefined;
+
+      setStage(
+        detectedTermsCount > 0
+          ? `Detected ${detectedTermsCount} terms with definitions — building ${targetQuestionCount ?? detectedTermsCount} exam questions & ${detectedTermsCount} unlimited matching pairs…`
+          : 'Analyzing document structure & synthesizing study guide, exams, unlimited matching papers, and study lab…'
+      );
+
       const deck = await generateStudySetApi(aiConfig, {
         title: titleHint.trim() || undefined,
         sourceText: bundle.combinedText,
@@ -81,12 +102,15 @@ export function UploadModal({
         textStats: bundle.textStats,
         difficulty,
         focusPrompt: focusPrompt.trim() || undefined,
+        extractedTerms: bundle.extractedTerms,
+        targetQuestionCount,
       });
 
       setFiles([]);
       setNotes('');
       setTitleHint('');
       setFocusPrompt('');
+      setCustomQuestionCount('');
       setStage(null);
       onDeckCreated(deck);
       onClose();
@@ -109,7 +133,7 @@ export function UploadModal({
         <div className="px-6 py-4 border-b border-[#1E1E23] flex items-center justify-between">
           <div>
             <span className="font-mono-label text-[10px] uppercase tracking-widest text-[#E5C185]">
-              Universal Material Intake
+              Universal Material Intake · 1:1 Term-to-Test Coverage
             </span>
             <h2 className="font-editorial text-2xl font-semibold text-[#F4F1EA]">
               Create Interactive Study Suite
@@ -229,20 +253,28 @@ export function UploadModal({
 
           {/* Optional Paste Notes */}
           <div>
-            <label className="block font-mono-label text-[10px] uppercase tracking-wider text-[#8E8A82] mb-1.5">
-              Or Paste Lecture Notes / Syllabus Text
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block font-mono-label text-[10px] uppercase tracking-wider text-[#8E8A82]">
+                Or Paste Lecture Notes / Term Sheet / Vocabulary List
+              </label>
+              {liveExtractedFromNotes.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#12261E] border border-[#2D5B45] text-[10px] font-mono-label text-[#6CD4A0]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  {liveExtractedFromNotes.length} terms detected → {liveExtractedFromNotes.length} questions &amp; {liveExtractedFromNotes.length} match pairs
+                </span>
+              )}
+            </div>
             <textarea
               rows={4}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Paste lecture excerpts, textbook passages, vocabulary lists, or class notes…"
+              placeholder="Paste 30+ terms with definitions (e.g. '1. Term: Definition' or 'Term - Definition'), lecture excerpts, or textbook passages…"
               className="w-full rounded-xl border border-[#25252C] bg-[#141417] px-3.5 py-2.5 text-xs sm:text-sm text-[#F4F1EA] placeholder:text-[#5F5B54] focus:outline-none focus:border-[#E5C185]/60 resize-y"
             />
           </div>
 
           {/* Options row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block font-mono-label text-[10px] uppercase tracking-wider text-[#8E8A82] mb-1.5">
                 Study Deck Title (Optional)
@@ -277,6 +309,25 @@ export function UploadModal({
                 ))}
               </div>
             </div>
+
+            <div>
+              <label className="block font-mono-label text-[10px] uppercase tracking-wider text-[#8E8A82] mb-1.5">
+                Test Question Count
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={300}
+                value={customQuestionCount}
+                onChange={(e) => setCustomQuestionCount(e.target.value)}
+                placeholder={
+                  liveExtractedFromNotes.length > 0
+                    ? `Auto: ${liveExtractedFromNotes.length} (1:1 Terms)`
+                    : 'Auto (1:1 with terms)'
+                }
+                className="w-full rounded-xl border border-[#25252C] bg-[#141417] px-3.5 py-2 text-xs text-[#F4F1EA] placeholder:text-[#5F5B54] focus:outline-none focus:border-[#E5C185]/60"
+              />
+            </div>
           </div>
 
           <div>
@@ -310,7 +361,7 @@ export function UploadModal({
         {/* Footer */}
         <div className="px-6 py-4 border-t border-[#1E1E23] bg-[#0F0F11] flex items-center justify-between gap-3">
           <span className="text-[11px] text-[#7E7A72]">
-            Generates Study Guide · MCQ Exam · Line Match · Flashcards · 3 Games
+            1:1 Term-to-Question Exam · Unlimited Matching · PDF Graded Reports
           </span>
           <button
             type="button"

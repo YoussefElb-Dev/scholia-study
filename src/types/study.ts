@@ -27,17 +27,18 @@ export interface ExtractedImagePayload {
   base64: string;
 }
 
+export interface GuideTerm {
+  term: string;
+  definition: string;
+}
+
 export interface DocumentTextStats {
   wordCount: number;
   sentenceCount: number;
   estimatedReadMinutes: number;
   lexicalDiversityPct: number;
   topKeywords: Array<{ word: string; count: number }>;
-}
-
-export interface GuideTerm {
-  term: string;
-  definition: string;
+  extractedTermsCount?: number;
 }
 
 export interface GuideSection {
@@ -220,6 +221,41 @@ export interface FeynmanFeedback {
   providerUsed?: string;
 }
 
+export interface TestReportQuestionItem {
+  questionNumber: number;
+  questionId: string;
+  question: string;
+  options: string[];
+  selectedIndex?: number;
+  correctIndex: number;
+  selectedLabel?: string;
+  correctLabel: string;
+  isCorrect: boolean;
+  status: 'correct' | 'wrong' | 'unanswered';
+  topicTag: string;
+  difficulty: string;
+  confidence?: 'guess' | 'unsure' | 'confident';
+  explanation: string;
+}
+
+export interface TestAttemptReport {
+  id: string;
+  attemptNumber: number;
+  deckId: string;
+  deckTitle: string;
+  subject: string;
+  takenAt: string;
+  mode: 'practice' | 'timed' | 'matching-paper';
+  totalQuestions: number;
+  answeredCount: number;
+  correctCount: number;
+  wrongCount: number;
+  unansweredCount: number;
+  scorePct: number;
+  durationSeconds?: number;
+  items: TestReportQuestionItem[];
+}
+
 export interface StudyDeck {
   id: string;
   title: string;
@@ -260,7 +296,11 @@ export interface DeckProgress {
   sequenceSolvedIds?: string[];
   sorterSolvedIds?: string[];
   feynmanScores?: Record<string, number>;
+  feynmanBestScore?: number;
+  cornellNotesBySection?: Record<string, string>;
+  cornellSummary?: string;
   cornellSummaryDraft?: string;
+  testReports?: TestAttemptReport[];
 }
 
 export interface AiConfig {

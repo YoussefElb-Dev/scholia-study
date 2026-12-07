@@ -14,6 +14,11 @@ interface IncomingImage {
   base64: string;
 }
 
+interface ExtractedTermPair {
+  term: string;
+  definition: string;
+}
+
 interface GenerateStudyRequest {
   title?: string;
   sourceText?: string;
@@ -22,6 +27,8 @@ interface GenerateStudyRequest {
   textStats?: Record<string, unknown>;
   difficulty?: 'foundational' | 'standard' | 'rigorous';
   focusPrompt?: string;
+  extractedTerms?: ExtractedTermPair[];
+  targetQuestionCount?: number;
 }
 
 interface TutorRequest {
@@ -104,7 +111,150 @@ function extractJsonObject(raw: string): Record<string, unknown> {
     const sliced = tryParse(cleaned.slice(start, end + 1));
     if (sliced) return sliced;
   }
+
+  // Auto-repair truncated JSON if model output hit token limit
+  if (start !== -1) {
+    let frag = cleaned.slice(start).replace(/,\s*$/, '');
+    const quoteCount = (frag.match(/(?<!\\)"/g) ?? []).length;
+    if (quoteCount % 2 === 1) frag += '"';
+    const stack: string[] = [];
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < frag.length; i++) {
+      const ch = frag[i];
+      if (esc) {
+        esc = false;
+        continue;
+      }
+      if (ch === '\\') {
+        esc = true;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = !inStr;
+        continue;
+      }
+      if (inStr) continue;
+      if (ch === '{') stack.push('}');
+      else if (ch === '[') stack.push(']');
+      else if ((ch === '}' || ch === ']') && stack.length > 0) stack.pop();
+    }
+    const closed = frag.replace(/,\s*$/, '') + stack.reverse().join('');
+    const repairedTrunc = tryParse(closed);
+    if (repairedTrunc) return repairedTrunc;
+  }
+
   throw new Error('Model returned malformed JSON.');
+}
+
+/**
+ * Server-side Term & Definition extractor with zero artificial cap.
+ * Ensures any paper with N terms + definitions produces N exam questions and N matching pairs.
+ */
+function extractTermsAndDefinitionsServer(rawText: string): ExtractedTermPair[] {
+  if (!rawText || !rawText.trim()) return [];
+  const seen = new Set<string>();
+  const results: ExtractedTermPair[] = [];
+
+  const pushPair = (rawTerm: string, rawDef: string) => {
+    const term = rawTerm
+      .replace(/^[\s\-*•●▪▸►‣⁃0-9.)([\]#]+/, '')
+      .replace(/[*_`~"“”]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const definition = rawDef
+      .replace(/^[:\-–—=→|>\s]+/, '')
+      .replace(/[*_`~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!term || !definition) return;
+    if (term.length < 2 || term.length > 85) return;
+    if (definition.length < 5 || definition.length > 520) return;
+
+    const wordCount = term.split(/\s+/).length;
+    if (wordCount > 9) return;
+
+    const lower = term.toLowerCase();
+    if (
+      [
+        'source',
+        'page',
+        'slide',
+        'chapter',
+        'section',
+        'note',
+        'notes',
+        'example',
+        'figure',
+        'table',
+        'summary',
+        'introduction',
+        'conclusion',
+        'objective',
+        'objectives',
+        'question',
+        'answer',
+        'http',
+        'https',
+      ].includes(lower)
+    ) {
+      return;
+    }
+    if (lower === definition.toLowerCase()) return;
+    if (seen.has(lower)) return;
+    seen.add(lower);
+    results.push({ term, definition });
+  };
+
+  const normalized = rawText.replace(/\r\n/g, '\n');
+  const lines = normalized.split('\n');
+
+  const explicitLineRegex =
+    /^(?:\s*(?:\d{1,3}[.)]|[-*•●▪▸►])\s*)?\*{0,2}([^:\n\t—–]{2,75}?)\*{0,2}\s*(?::|\t|\s+[-–—=→]\s+)\s*(.{6,500})$/;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith('===')) continue;
+
+    if (line.includes('\t')) {
+      const parts = line.split('\t').map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        pushPair(parts[0], parts.slice(1).join(' — '));
+        continue;
+      }
+    }
+
+    const match = line.match(explicitLineRegex);
+    if (match) {
+      pushPair(match[1], match[2]);
+      continue;
+    }
+  }
+
+  const inlinePattern =
+    /(?:^|\s)(?:\d{1,3}[.)])\s+([A-Z][A-Za-z0-9\s()/,'-]{1,60}?)\s*(?::|[-–—])\s*([^\n]{8,260}?)(?=(?:\s+\d{1,3}[.)]\s+[A-Z])|$)/g;
+  let inlineMatch: RegExpExecArray | null;
+  while ((inlineMatch = inlinePattern.exec(normalized)) !== null) {
+    pushPair(inlineMatch[1], inlineMatch[2]);
+  }
+
+  const sentenceChunks = normalized
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 18 && s.length <= 360);
+
+  const proseRegex =
+    /^(?:The\s+|A\s+|An\s+)?([A-Z][A-Za-z0-9\s()-]{1,48}?)\s+(?:is defined as|refers to|is characterized by|denotes|is the process by which|is a measure of|describes)\s+(.{10,280})$/;
+
+  for (const sentence of sentenceChunks) {
+    const pm = sentence.match(proseRegex);
+    if (pm) {
+      pushPair(pm[1], pm[2]);
+    }
+  }
+
+  return results;
 }
 
 function isOpenAiCompatibleBase(baseUrl: string): boolean {
@@ -126,6 +276,7 @@ async function callGeminiOrProxy({
   userPrompt,
   images,
   expectJson,
+  maxTokens = 2048,
 }: {
   apiKey: string;
   baseUrl: string;
@@ -134,19 +285,24 @@ async function callGeminiOrProxy({
   userPrompt: string;
   images?: IncomingImage[];
   expectJson: boolean;
+  maxTokens?: number;
 }): Promise<{ text: string; providerLabel: string }> {
-  const normalizedBase = (baseUrl || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
+  const cleanBase = baseUrl.replace(/\/+$/, '');
 
-  if (isOpenAiCompatibleBase(normalizedBase)) {
-    const contentParts: Array<Record<string, unknown>> = [{ type: 'text', text: userPrompt }];
+  if (isOpenAiCompatibleBase(cleanBase)) {
+    const endpoint = cleanBase.endsWith('/chat/completions')
+      ? cleanBase
+      : `${cleanBase}/chat/completions`;
+
+    const userContent: Array<Record<string, unknown>> = [{ type: 'text', text: userPrompt }];
     for (const img of images ?? []) {
-      contentParts.push({
+      userContent.push({
         type: 'image_url',
         image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
       });
     }
 
-    const resp = await fetch(`${normalizedBase}/chat/completions`, {
+    const resp = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -154,27 +310,33 @@ async function callGeminiOrProxy({
       },
       body: JSON.stringify({
         model,
-        temperature: 0.3,
-        ...(expectJson ? { response_format: { type: 'json_object' } } : {}),
         messages: [
           { role: 'system', content: systemPrompt },
-          { role: 'user', content: images && images.length > 0 ? contentParts : userPrompt },
+          {
+            role: 'user',
+            content: (images?.length ?? 0) > 0 ? userContent : userPrompt,
+          },
         ],
+        temperature: 0.25,
+        max_tokens: maxTokens,
+        ...(expectJson ? { response_format: { type: 'json_object' } } : {}),
       }),
     });
 
     if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`Gemini Proxy HTTP ${resp.status}: ${errText.slice(0, 260)}`);
+      const errBody = await resp.text();
+      throw new Error(`Custom AI endpoint HTTP ${resp.status}: ${errBody.slice(0, 240)}`);
     }
+
     const data = (await resp.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const text = data.choices?.[0]?.message?.content?.trim() ?? '';
-    if (!text) throw new Error('Gemini proxy returned empty content.');
-    return { text, providerLabel: `Gemini Proxy (${model})` };
+    const text = data.choices?.[0]?.message?.content ?? '';
+    if (!text.trim()) throw new Error('Empty completion from custom endpoint.');
+    return { text, providerLabel: `Gemini (${model})` };
   }
 
+  const endpoint = `${cleanBase}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const parts: Array<Record<string, unknown>> = [{ text: userPrompt }];
   for (const img of images ?? []) {
     parts.push({
@@ -185,34 +347,32 @@ async function callGeminiOrProxy({
     });
   }
 
-  const cleanModel = model.replace(/^models\//, '');
-  const url = `${normalizedBase}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const resp = await fetch(url, {
+  const resp = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
+      systemInstruction: { parts: [{ text: systemPrompt }] },
       contents: [{ role: 'user', parts }],
       generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 8192,
+        temperature: 0.25,
+        maxOutputTokens: maxTokens,
         ...(expectJson ? { responseMimeType: 'application/json' } : {}),
       },
     }),
   });
 
   if (!resp.ok) {
-    const errText = await resp.text();
-    throw new Error(`Gemini API HTTP ${resp.status}: ${errText.slice(0, 260)}`);
+    const errBody = await resp.text();
+    throw new Error(`Gemini API HTTP ${resp.status}: ${errBody.slice(0, 240)}`);
   }
 
   const data = (await resp.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
-  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() ?? '';
-  if (!text) throw new Error('Gemini API returned empty content.');
-  return { text, providerLabel: `Google Gemini (${cleanModel})` };
+  const text =
+    data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  if (!text.trim()) throw new Error('Empty response from Gemini API.');
+  return { text, providerLabel: `Google Gemini (${model})` };
 }
 
 async function callWorkersAi({
@@ -367,7 +527,7 @@ const CORE_GUIDE_EXAM_PROMPT = `You are SCHOLIA, an elite academic curriculum au
     }
   ]
 }
-Targets: 3-4 studyGuide sections, 6 mcqs (difficulty Core/Applied/Synthesis). Valid JSON only.`;
+Targets: 3-4 studyGuide sections (3-4 keyTerms each), 6 mcqs (difficulty Core/Applied/Synthesis). Valid JSON only.`;
 
 const INTERACTIVE_GAMES_PROMPT = `You are SCHOLIA, an interactive learning game designer. Return ONLY a single valid JSON object (no markdown fences) strictly grounded in the student material:
 {
@@ -720,10 +880,9 @@ function normalizeDeck(
           term: str(p.term),
           definition: str(p.definition),
         }))
-        .filter((p) => p.term && p.definition)
-        .slice(0, 6),
+        .filter((p) => p.term && p.definition),
     }))
-    .filter((r) => r.pairs.length >= 3);
+    .filter((r) => r.pairs.length >= 2);
 
   const flashcards = arr<Record<string, unknown>>(raw.flashcards)
     .map((fc, idx) => ({
@@ -777,6 +936,163 @@ function normalizeDeck(
     .filter((m) => m.term && m.clue)
     .slice(0, 6);
 
+  // 1:1 Term-to-Question & Unlimited Matching Augmentation
+  const extractedFromSource = [
+    ...(req.extractedTerms ?? []),
+    ...extractTermsAndDefinitionsServer(req.sourceText ?? ''),
+  ];
+  const allTermsMap = new Map<string, ExtractedTermPair>();
+  const registerPair = (term: string, definition: string) => {
+    const t = term.trim();
+    const d = definition.trim();
+    if (!t || !d || t.length < 2 || d.length < 4) return;
+    const key = t.toLowerCase();
+    if (!allTermsMap.has(key)) {
+      allTermsMap.set(key, { term: t, definition: d });
+    }
+  };
+  extractedFromSource.forEach((p) => registerPair(p.term, p.definition));
+  studyGuide.forEach((s) => s.keyTerms.forEach((kt) => registerPair(kt.term, kt.definition)));
+  lineMatchRounds.forEach((r) => r.pairs.forEach((p) => registerPair(p.term, p.definition)));
+
+  const allTerms = Array.from(allTermsMap.values());
+
+  if (allTerms.length > 0) {
+    // Ensure all terms exist in lineMatchRounds without any pair cap
+    const existingMatchKeys = new Set<string>();
+    lineMatchRounds.forEach((r) =>
+      r.pairs.forEach((p) => existingMatchKeys.add(p.term.trim().toLowerCase()))
+    );
+    const missingMatchPairs = allTerms.filter(
+      (p) => !existingMatchKeys.has(p.term.trim().toLowerCase())
+    );
+    const batchSize = 8;
+    for (let i = 0; i < missingMatchPairs.length; i += batchSize) {
+      const chunk = missingMatchPairs.slice(i, i + batchSize);
+      if (chunk.length < 2 && lineMatchRounds.length > 0) {
+        const lastRound = lineMatchRounds[lineMatchRounds.length - 1];
+        chunk.forEach((c, idx) => {
+          lastRound.pairs.push({
+            id: `p_extra_${Date.now()}_${i + idx}`,
+            term: c.term,
+            definition: c.definition,
+          });
+        });
+      } else if (chunk.length >= 2) {
+        const roundNum = lineMatchRounds.length + 1;
+        lineMatchRounds.push({
+          id: `match-term-round-${roundNum}`,
+          title: `Round ${roundNum} — Document Term Mastery (${i + 1}–${i + chunk.length})`,
+          subtitle: 'Match every extracted term from your document to its definition.',
+          pairs: chunk.map((c, idx) => ({
+            id: `p_${roundNum}_${idx + 1}`,
+            term: c.term,
+            definition: c.definition,
+          })),
+        });
+      }
+    }
+
+    // Ensure 1:1 MCQ test questions for every extracted term (e.g. 30 terms -> 30 questions)
+    const desiredCount = Math.max(
+      req.targetQuestionCount ?? 0,
+      extractedFromSource.length,
+      allTerms.length,
+      mcqs.length
+    );
+
+    if (mcqs.length < desiredCount && allTerms.length >= 4) {
+      const coveredTerms = new Set<string>();
+      mcqs.forEach((q) => {
+        const qLower = `${q.question} ${q.options.join(' ')}`.toLowerCase();
+        allTerms.forEach((t) => {
+          if (qLower.includes(t.term.toLowerCase())) {
+            coveredTerms.add(t.term.toLowerCase());
+          }
+        });
+      });
+
+      const uncovered = allTerms.filter((t) => !coveredTerms.has(t.term.toLowerCase()));
+      const poolToAsk = [...uncovered, ...allTerms];
+
+      let synthIdx = 0;
+      while (mcqs.length < desiredCount && synthIdx < poolToAsk.length * 2) {
+        const target = poolToAsk[synthIdx % poolToAsk.length];
+        const askTermFromDef = synthIdx >= poolToAsk.length || synthIdx % 3 === 1;
+        const otherPairs = allTerms.filter(
+          (p) => p.term.toLowerCase() !== target.term.toLowerCase()
+        );
+        if (otherPairs.length < 3) break;
+
+        const d1 = otherPairs[(synthIdx * 3 + 1) % otherPairs.length];
+        const d2 = otherPairs[(synthIdx * 3 + 2) % otherPairs.length];
+        const d3 = otherPairs[(synthIdx * 3 + 3) % otherPairs.length];
+        const correctSlot = (mcqs.length + synthIdx) % 4;
+
+        if (!askTermFromDef) {
+          const distractors = [d1.definition, d2.definition, d3.definition];
+          const options: string[] = [];
+          let dPtr = 0;
+          for (let slot = 0; slot < 4; slot++) {
+            if (slot === correctSlot) options.push(target.definition);
+            else options.push(distractors[dPtr++]);
+          }
+          const qText = `Which of the following accurately defines “${target.term}” according to the study material?`;
+          if (!mcqs.some((q) => q.question.toLowerCase() === qText.toLowerCase())) {
+            mcqs.push({
+              id: `q-term-${mcqs.length + 1}`,
+              question: qText,
+              options: [options[0], options[1], options[2], options[3]],
+              correctIndex: correctSlot,
+              explanation: `“${target.term}” is defined in the material as: ${target.definition}`,
+              topicTag: studyGuide[0]?.title ?? 'Terminology & Definitions',
+              difficulty: synthIdx % 3 === 0 ? 'Core' : synthIdx % 3 === 1 ? 'Applied' : 'Synthesis',
+            });
+          }
+        } else {
+          const distractors = [d1.term, d2.term, d3.term];
+          const options: string[] = [];
+          let dPtr = 0;
+          for (let slot = 0; slot < 4; slot++) {
+            if (slot === correctSlot) options.push(target.term);
+            else options.push(distractors[dPtr++]);
+          }
+          const qText = `Which term from the material matches the following definition: “${target.definition}”?`;
+          if (!mcqs.some((q) => q.question.toLowerCase() === qText.toLowerCase())) {
+            mcqs.push({
+              id: `q-term-${mcqs.length + 1}`,
+              question: qText,
+              options: [options[0], options[1], options[2], options[3]],
+              correctIndex: correctSlot,
+              explanation: `The definition “${target.definition}” corresponds directly to ${target.term}.`,
+              topicTag: studyGuide[0]?.title ?? 'Terminology & Definitions',
+              difficulty: 'Applied',
+            });
+          }
+        }
+        synthIdx++;
+      }
+    }
+
+    // Ensure all terms exist in flashcards
+    const existingFcKeys = new Set(flashcards.map((f) => f.front.trim().toLowerCase()));
+    allTerms.forEach((pair, idx) => {
+      const key = pair.term.toLowerCase();
+      if (
+        !existingFcKeys.has(key) &&
+        !flashcards.some((f) => f.front.toLowerCase().includes(key))
+      ) {
+        flashcards.push({
+          id: `fc-term-${idx + 1}`,
+          front: pair.term,
+          back: pair.definition,
+          hint: `Starts with “${pair.term.slice(0, 2)}…”`,
+          topicTag: studyGuide[0]?.title ?? 'Key Terms',
+        });
+      }
+    });
+  }
+
   const extras = extraRaw ? normalizeAnalysisAndExtras(extraRaw) : null;
 
   const defaultTitle =
@@ -789,7 +1105,10 @@ function normalizeDeck(
     title: str(raw.title, defaultTitle),
     subject: str(raw.subject, 'Academic Study'),
     createdAt: new Date().toISOString(),
-    estimatedMinutes: typeof raw.estimatedMinutes === 'number' ? raw.estimatedMinutes : 15,
+    estimatedMinutes:
+      typeof raw.estimatedMinutes === 'number'
+        ? Math.max(raw.estimatedMinutes, Math.ceil(mcqs.length * 1.2))
+        : 15,
     providerUsed,
     sources: (req.filesMeta ?? []).map((f, idx) => ({
       id: f.id || `src_${idx}`,
@@ -798,9 +1117,12 @@ function normalizeDeck(
       sizeBytes: f.sizeBytes,
       detail: f.detail,
     })),
-    sourceTextSnippet: (req.sourceText ?? '').slice(0, 14000),
+    sourceTextSnippet: (req.sourceText ?? '').slice(0, 24000),
     textStats: req.textStats,
-    executiveSummary: str(raw.executiveSummary, 'Structured AI study guide synthesized from your attached materials.'),
+    executiveSummary: str(
+      raw.executiveSummary,
+      'Structured AI study guide synthesized from your attached materials.'
+    ),
     keyTakeaways: arr<string>(raw.keyTakeaways).map((t) => str(t)).filter(Boolean),
     studyGuide,
     mcqs,
@@ -828,7 +1150,7 @@ export default {
       return jsonResponse({
         ok: true,
         service: 'scholia-study',
-        version: '2.0.0',
+        version: '3.1.0',
         geminiServerKeyConfigured: Boolean(env.GEMINI_API_KEY),
         workersAiAvailable: Boolean(env.AI),
         defaultModel: env.DEFAULT_GEMINI_MODEL || 'gemini-2.5-flash',
@@ -869,7 +1191,7 @@ export default {
 
         const runJsonPart = async (
           systemPrompt: string,
-          maxTokens = 2000
+          maxTokens = 2200
         ): Promise<{ data: Record<string, unknown>; providerLabel: string }> => {
           let lastErr: unknown;
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -890,8 +1212,14 @@ export default {
         };
 
         const [coreRes, gamesRes, analysisRes, storyRes] = await Promise.all([
-          runJsonPart(CORE_GUIDE_EXAM_PROMPT, 2000),
-          runJsonPart(INTERACTIVE_GAMES_PROMPT, 2000),
+          runJsonPart(CORE_GUIDE_EXAM_PROMPT, 2200).catch(() => ({
+            data: {} as Record<string, unknown>,
+            providerLabel: 'Cloudflare Workers AI (Term Synthesis)',
+          })),
+          runJsonPart(INTERACTIVE_GAMES_PROMPT, 2200).catch(() => ({
+            data: {} as Record<string, unknown>,
+            providerLabel: 'Cloudflare Workers AI (Term Synthesis)',
+          })),
           runJsonPart(DEEP_ANALYSIS_AND_STRATEGIES_PROMPT, 2100).catch(() => null),
           runJsonPart(STORY_TIMELINE_PROMPT, 2100).catch(() => null),
         ]);
@@ -902,7 +1230,7 @@ export default {
           analysisRes?.data ?? null,
           storyRes?.data ?? null,
           body,
-          coreRes.providerLabel
+          coreRes.providerLabel || gamesRes.providerLabel
         );
         return jsonResponse({ ok: true, deck });
       } catch (err) {
@@ -1013,15 +1341,15 @@ export default {
       try {
         const body = (await request.json()) as GenerateMoreRequest;
         const kind = body.kind;
-        const existing = (body.existingQuestions ?? []).slice(0, 20).join(' | ');
+        const existing = (body.existingQuestions ?? []).slice(0, 35).join(' | ');
 
         let schemaHint = '';
         if (kind === 'mcqs') {
-          schemaHint = `Return JSON: {"mcqs": [{"id":"q-new-1","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","topicTag":"...","difficulty":"Core|Applied|Synthesis"}]} with 5 brand-new non-duplicate questions.`;
+          schemaHint = `Return JSON: {"mcqs": [{"id":"q-new-1","question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"...","topicTag":"...","difficulty":"Core|Applied|Synthesis"}]} with 8 brand-new non-duplicate questions.`;
         } else if (kind === 'lineMatch') {
-          schemaHint = `Return JSON: {"round": {"id":"match-new","title":"Bonus Round — Deep Connections","subtitle":"Match each concept to its precise meaning.","pairs":[{"id":"pn-1","term":"...","definition":"..."}]}} with 5 fresh distinct pairs.`;
+          schemaHint = `Return JSON: {"round": {"id":"match-new","title":"Bonus Round — Deep Connections","subtitle":"Match each concept to its precise meaning.","pairs":[{"id":"pn-1","term":"...","definition":"..."}]}} with 8 fresh distinct pairs.`;
         } else {
-          schemaHint = `Return JSON: {"flashcards": [{"id":"fc-new-1","front":"...","back":"...","hint":"...","topicTag":"..."}]} with 6 fresh active-recall flashcards.`;
+          schemaHint = `Return JSON: {"flashcards": [{"id":"fc-new-1","front":"...","back":"...","hint":"...","topicTag":"..."}]} with 8 fresh active-recall flashcards.`;
         }
 
         const { text, providerLabel } = await runModel(request, env, {

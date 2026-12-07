@@ -6,6 +6,7 @@ import type {
   AttachedSourceMeta,
   DocumentTextStats,
   ExtractedImagePayload,
+  GuideTerm,
 } from '../types/study';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -15,9 +16,10 @@ export interface ParsedMaterialBundle {
   combinedText: string;
   images: ExtractedImagePayload[];
   textStats: DocumentTextStats;
+  extractedTerms: GuideTerm[];
 }
 
-const MAX_TOTAL_CHARS = 42000;
+const MAX_TOTAL_CHARS = 64000;
 const MAX_IMAGES = 4;
 
 const STOPWORDS = new Set([
@@ -28,6 +30,13 @@ const STOPWORDS = new Set([
   'does', 'doing', 'done', 'been', 'being', 'were', 'will', 'would', 'could', 'should',
   'they', 'them', 'these', 'those', 'what', 'because', 'within', 'without', 'using',
   'used', 'make', 'makes', 'form', 'forms', 'page', 'slide', 'file', 'notes', 'study',
+]);
+
+const IGNORED_TERM_HEADERS = new Set([
+  'page', 'slide', 'sheet', 'file', 'name', 'date', 'class', 'period', 'score',
+  'directions', 'instructions', 'section', 'chapter', 'unit', 'part', 'note',
+  'notes', 'summary', 'example', 'question', 'answer', 'term', 'definition',
+  'column i', 'column ii', 'vocabulary', 'matching', 'true', 'false',
 ]);
 
 function makeId(): string {
@@ -46,7 +55,84 @@ function detectKind(file: File): AttachedSourceMeta['kind'] {
   return 'text';
 }
 
-export function computeTextStats(text: string): DocumentTextStats {
+/**
+ * Extracts all structured term-definition pairs from an uploaded paper, glossary,
+ * worksheet, or study note without any artificial cap (e.g., 30 terms -> 30 pairs).
+ */
+export function extractTermsAndDefinitions(rawText: string): GuideTerm[] {
+  if (!rawText || !rawText.trim()) return [];
+
+  const seen = new Set<string>();
+  const results: GuideTerm[] = [];
+
+  const addPair = (rawTerm: string, rawDef: string) => {
+    const term = rawTerm
+      .replace(/^[\s\d.\-)*•#\[\]()]+/, '')
+      .replace(/[*_`~]+/g, '')
+      .replace(/^term\s*\d*\s*[:\-]\s*/i, '')
+      .trim();
+    const definition = rawDef
+      .replace(/^[*_`~\s:\-–—|]+/, '')
+      .replace(/^definition\s*[:\-]\s*/i, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!term || !definition) return;
+    if (term.length < 2 || term.length > 85) return;
+    if (definition.length < 8 || definition.length > 520) return;
+    const wordCountTerm = term.split(/\s+/).length;
+    if (wordCountTerm > 9) return;
+
+    const lower = term.toLowerCase();
+    if (IGNORED_TERM_HEADERS.has(lower)) return;
+    if (/^(http|www\.|===|\[page|\[slide|\[sheet)/i.test(term)) return;
+    if (/^\d+$/.test(term)) return;
+    if (lower === definition.toLowerCase()) return;
+    if (seen.has(lower)) return;
+
+    seen.add(lower);
+    results.push({ term, definition });
+  };
+
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('=== FILE:') && !l.startsWith('=== PASTED'));
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/^\[(Page|Slide|Sheet)\s+\d+\]\s*/i, '').trim();
+    if (!line) continue;
+
+    // 1. Explicit delimiter on the same line: "1. Term: Definition", "Term — Definition", "Term - Definition", "Term | Definition", "Term \t Definition"
+    const delimMatch =
+      line.match(/^(?:\d+[.)]\s*|[-*•]\s*)?\*{0,2}([^:|\t–—]{2,75}?)\*{0,2}\s*(?::|\||\t|\s+[–—]\s+|\s+-\s+)\s*(.{8,})$/);
+    if (delimMatch) {
+      addPair(delimMatch[1], delimMatch[2]);
+      continue;
+    }
+
+    // 2. Definitional sentence: "Term is defined as ...", "Term refers to ...", "Term means ..."
+    const proseMatch = line.match(
+      /^(?:\d+[.)]\s*|[-*•]\s*)?([A-Z][A-Za-z0-9\s'()-]{1,55}?)\s+(?:is defined as|refers to|is the process by which|is the process of|is a mechanism that|denotes|signifies)\s+(.{10,})$/
+    );
+    if (proseMatch) {
+      addPair(proseMatch[1], proseMatch[2]);
+    }
+  }
+
+  // 3. Also scan inline numbered/bulleted items that PDFs sometimes merge onto one line:
+  // e.g. "1. Mitosis: Cell division... 2. Meiosis: Reduction division..."
+  const inlineNumberedRegex =
+    /(?:^|\s)(?:\d{1,3}[.)])\s+([A-Za-z][A-Za-z0-9\s'()/,-]{1,55}?)\s*(?::|\s+[–—-]\s+)\s*([^\n]+?)(?=\s+\d{1,3}[.)]\s+[A-Za-z]|$)/g;
+  let match: RegExpExecArray | null;
+  while ((match = inlineNumberedRegex.exec(rawText)) !== null) {
+    addPair(match[1], match[2]);
+  }
+
+  return results;
+}
+
+export function computeTextStats(text: string, extractedTermsCount = 0): DocumentTextStats {
   const cleaned = text.replace(/===.*?===/g, ' ').replace(/\[(Page|Slide|Sheet)[^\]]*\]/g, ' ');
   const words = cleaned.toLowerCase().match(/[a-z][a-z0-9'-]{2,}/g) ?? [];
   const wordCount = words.length;
@@ -74,6 +160,7 @@ export function computeTextStats(text: string): DocumentTextStats {
     estimatedReadMinutes: Math.max(1, Math.round(wordCount / 190)),
     lexicalDiversityPct,
     topKeywords,
+    extractedTermsCount,
   };
 }
 
@@ -106,18 +193,38 @@ async function parsePdfFile(
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjsLib.getDocument({ data }).promise;
   const pageCount = pdf.numPages;
-  const pagesToRead = Math.min(pageCount, 45);
+  const pagesToRead = Math.min(pageCount, 60);
   const pageTexts: string[] = [];
 
   for (let pageNum = 1; pageNum <= pagesToRead; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const content = await page.getTextContent();
-    const strings = content.items
-      .map((item) => ('str' in item ? item.str : ''))
-      .filter(Boolean);
-    const pageLine = strings.join(' ').replace(/\s+/g, ' ').trim();
-    if (pageLine) {
-      pageTexts.push(`[Page ${pageNum}] ${pageLine}`);
+    // Preserve line breaks when PDF text items jump to a new Y row
+    const linesOnPage: string[] = [];
+    let currentLine: string[] = [];
+    let lastY: number | null = null;
+
+    for (const item of content.items) {
+      if (!('str' in item)) continue;
+      const str = item.str;
+      const transform = 'transform' in item && Array.isArray(item.transform) ? item.transform : null;
+      const y = transform ? Number(transform[5]) : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+        const joined = currentLine.join(' ').replace(/\s+/g, ' ').trim();
+        if (joined) linesOnPage.push(joined);
+        currentLine = [];
+      }
+      if (str) currentLine.push(str);
+      if (y !== null) lastY = y;
+    }
+    if (currentLine.length > 0) {
+      const joined = currentLine.join(' ').replace(/\s+/g, ' ').trim();
+      if (joined) linesOnPage.push(joined);
+    }
+
+    const pageBlock = linesOnPage.join('\n').trim();
+    if (pageBlock) {
+      pageTexts.push(`[Page ${pageNum}]\n${pageBlock}`);
     }
   }
 
@@ -173,13 +280,16 @@ async function parsePptxFile(file: File): Promise<{ text: string; slideCount: nu
   for (let i = 0; i < slideNames.length; i++) {
     const xmlText = await zip.files[slideNames[i]].async('text');
     const doc = parser.parseFromString(xmlText, 'application/xml');
-    const textNodes = Array.from(doc.getElementsByTagNameNS('*', 't'));
-    const content = textNodes
-      .map((n) => n.textContent?.trim() ?? '')
-      .filter(Boolean)
-      .join(' ');
+    const paragraphNodes = Array.from(doc.getElementsByTagNameNS('*', 'p'));
+    const lines: string[] = [];
+    for (const p of paragraphNodes) {
+      const tNodes = Array.from(p.getElementsByTagNameNS('*', 't'));
+      const line = tNodes.map((n) => n.textContent?.trim() ?? '').filter(Boolean).join(' ');
+      if (line) lines.push(line);
+    }
+    const content = lines.join('\n');
     if (content) {
-      slides.push(`[Slide ${i + 1}] ${content}`);
+      slides.push(`[Slide ${i + 1}]\n${content}`);
     }
   }
 
@@ -212,7 +322,7 @@ async function parseXlsxFile(file: File): Promise<{ text: string; sheetCount: nu
   for (let i = 0; i < sheetNames.length; i++) {
     const xmlText = await zip.files[sheetNames[i]].async('text');
     const doc = parser.parseFromString(xmlText, 'application/xml');
-    const rows = Array.from(doc.getElementsByTagNameNS('*', 'row')).slice(0, 120);
+    const rows = Array.from(doc.getElementsByTagNameNS('*', 'row')).slice(0, 250);
     const rowLines: string[] = [];
     for (const row of rows) {
       const cells = Array.from(row.getElementsByTagNameNS('*', 'c'));
@@ -258,13 +368,12 @@ function cleanPlainText(raw: string, filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
   if (ext === 'html' || ext === 'htm') {
     const doc = new DOMParser().parseFromString(raw, 'text/html');
-    return (doc.body.textContent ?? raw).replace(/\s+/g, ' ').trim();
+    return (doc.body.textContent ?? raw).trim();
   }
   if (ext === 'rtf') {
     return raw
       .replace(/\\[a-z]+\d*\s?/gi, ' ')
       .replace(/[{}]/g, ' ')
-      .replace(/\s+/g, ' ')
       .trim();
   }
   return raw.trim();
@@ -386,6 +495,7 @@ export async function parseStudyFiles(
   }
 
   const combinedText = textBlocks.join('\n\n').slice(0, MAX_TOTAL_CHARS);
-  const textStats = computeTextStats(combinedText);
-  return { metas, combinedText, images, textStats };
+  const extractedTerms = extractTermsAndDefinitions(combinedText);
+  const textStats = computeTextStats(combinedText, extractedTerms.length);
+  return { metas, combinedText, images, textStats, extractedTerms };
 }
